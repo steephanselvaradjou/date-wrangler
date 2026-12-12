@@ -55,6 +55,11 @@ class YearLabel(Enum):
     START_YEAR = "start_year"
 
 
+def _is_int(value: object) -> bool:
+    """A whole number given as one: an int, but not a bool, which is an int to Python."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 @dataclass(frozen=True, slots=True)
 class FiscalCalendar:
     """The fiscal year's shape: when it starts, and which year names it."""
@@ -197,17 +202,31 @@ class WranglerConfig:
             raise ValueError("WranglerConfig.bare_period_basis cannot be None")
         if not isinstance(self.month_number, MonthNumber):
             raise TypeError("WranglerConfig.month_number must be a MonthNumber")
-        if not isinstance(self.week_starts_on, int) or not 0 <= self.week_starts_on <= 6:
+        if not _is_int(self.week_starts_on) or not 0 <= self.week_starts_on <= 6:
             raise ValueError(
                 "WranglerConfig.week_starts_on must be 0-6 (0=Monday), got "
                 f"{self.week_starts_on!r}"
             )
-        if not all(isinstance(d, int) and 0 <= d <= 6 for d in self.weekend):
+        if not isinstance(self.weekend, tuple):
+            # A list would leave the config unhashable, and unequal to the same weekend as a
+            # tuple; anything not a collection is named here, not as "not iterable".
+            if isinstance(self.weekend, (str, bytes)) or not hasattr(self.weekend, "__iter__"):
+                raise TypeError(
+                    f"WranglerConfig.weekend must be a collection of weekdays 0-6, got "
+                    f"{self.weekend!r}"
+                )
+            object.__setattr__(self, "weekend", tuple(self.weekend))
+        if not all(_is_int(d) and 0 <= d <= 6 for d in self.weekend):
             raise ValueError(f"WranglerConfig.weekend must be weekdays 0-6, got {self.weekend!r}")
         if len(set(self.weekend)) >= 7:
             raise ValueError("WranglerConfig.weekend must leave at least one working day")
         if not isinstance(self.holidays, frozenset):
             # A list or set would make the config unhashable, or mutable after the fact.
+            if isinstance(self.holidays, (str, bytes)) or not hasattr(self.holidays, "__iter__"):
+                raise TypeError(
+                    f"WranglerConfig.holidays must be a collection of dates, got "
+                    f"{self.holidays!r}"
+                )
             object.__setattr__(self, "holidays", frozenset(self.holidays))
         if not all(isinstance(d, date) for d in self.holidays):
             raise TypeError("WranglerConfig.holidays must hold datetime.date values")
@@ -217,6 +236,10 @@ class WranglerConfig:
             object.__setattr__(self, "holidays", frozenset(
                 d.date() if isinstance(d, datetime) else d for d in self.holidays
             ))
+        if not _is_int(self.two_digit_pivot):
+            raise TypeError(
+                f"WranglerConfig.two_digit_pivot must be an int, got {self.two_digit_pivot!r}"
+            )
         if not 0 <= self.two_digit_pivot <= 99:
             raise ValueError(
                 f"WranglerConfig.two_digit_pivot must be 0-99, got {self.two_digit_pivot}"

@@ -11,6 +11,48 @@ The full notes for each release, with examples, are on the
 
 ### Fixed
 
+- A long run of blanks -- spaces, tabs, newlines, no-break spaces, as text from PDFs and
+  fixed-width tables holds -- cost time in proportion to its length squared, and after
+  "week" its cube: "week" and 2,000 spaces took over three minutes to parse, "2024" and
+  8,000 spaces two seconds. Every pattern now costs time in proportion to the run; 20,000
+  blanks parse in milliseconds. Each pattern matches exactly what it matched before. A
+  test times every pattern after every word the rules spell out on a run four times as
+  long, and fails on anything that grows faster than the run.
+- **Changes answers.** A span that runs over a new year, listed or compared with a period
+  that states the year, came back as its two ends, the first the later: "Nov to Feb and
+  Jul to Sep 2025" gave November 2025, February 2025 and July--September 2025. It gives
+  November 2024 to February 2025, and July--September 2025, as "Nov to Feb 2025" alone
+  does; "Q4 to Q1 and Q3 2024" likewise. The year now reaches the span at its end only,
+  as if written there.
+- **Changes answers.** "w e f 1 March 2024", "w.e. f. 1 March 2024" and the other spaced
+  spellings of "with effect from" were read as the day alone, not as the day onwards.
+- **Changes answers** (text only). `format_range()` of an open-ended range under the
+  rolling anchor named the whole month for a day inside it: "since the last quarter" on
+  8 October 2026 is 8 July onwards, and read "July 2026 onwards"; it reads "8 July 2026
+  onwards". A month is named only when the range begins (or ends) on its boundary. The
+  dates were always right.
+- `DateRange.previous()` of part of a month at month grain stretched to the end of the
+  month before: 15--28 February 2025 gave 15--31 January, three days longer. It gives
+  15--28 January. `year_earlier()` of days ending on 28 February moved the end to the
+  29th in a leap year, a day longer: 10--28 February 2025 gave 10--29 February 2024. Each
+  end now moves back a year as it is; only a whole month or a range starting on the 1st
+  ends on the month's last day.
+- The agent tool shared the lists of its default settings (`weekend`, `holidays`) between
+  answers: a host that changed one answer's `settings` or `assumed` changed every later
+  answer. Each answer gets its own copy.
+- The agent tool given `today` as a `datetime` ignored its `timezone` argument and took
+  the datetime's own date. It reads it in the timezone as `parse()` does, and refuses a
+  naive datetime with a timezone as `parse()` refuses it, as a `ToolInputError`.
+- `WranglerConfig` took `weekend` as a list and failed later, where the configuration is
+  hashed, and took a string as a list of characters; took `holidays` that are not a
+  collection; took `True` as a week start and as a weekend day; and took a non-integer
+  `two_digit_pivot`, failing with a bare comparison error. Each raises `TypeError` naming
+  the setting; a `weekend` list is taken as a tuple.
+- `parse()` on a fiscal basis, with today between 1 January and the fiscal year's start in
+  year 1, raised `DateRangeOverflow` for "since March" and the like, looking for a year
+  before the first. It reads them as the calendar basis does.
+- `parse(config=None)` raised `AttributeError`; it reads with the default configuration.
+  Anything else that is not a `WranglerConfig` raises `TypeError` saying so.
 - `DateMatch.from_dict()` given a `span` that is not a `[start, end]` pair raised
   `AssertionError`, and under `python -O` nothing at all until later. It raises
   `TypeError`, naming the span.

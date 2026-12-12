@@ -11,7 +11,16 @@ from datetime import date
 
 import pytest
 
-from date_wrangler import Basis, WranglerConfig, format_range, make_formatter, parse_one
+from date_wrangler import (
+    Basis,
+    DateRange,
+    Grain,
+    Mod,
+    WranglerConfig,
+    format_range,
+    make_formatter,
+    parse_one,
+)
 
 TODAY = date(2026, 10, 15)  # mid-month, mid-quarter, so to-date periods are partial
 FISCAL = WranglerConfig(bare_period_basis=Basis.FISCAL)  # YTD starts in April
@@ -176,3 +185,22 @@ def test_an_open_ended_range_on_a_month_boundary_keeps_months(text, shown):
 def test_an_open_ended_range_off_a_boundary_still_falls_back():
     fmt = make_formatter(date_format="%B %Y", since="from {start} onwards")
     assert fmt(rng("since 15 March")) == "from 2026-03-15 onwards"
+
+
+@pytest.mark.parametrize(
+    "start,end,grain,mod,text",
+    [
+        # REGRESSION: an open end named its month whatever day the edge fell on, so a
+        # rolling "since last month" from 12 November read "November 2026 onwards".
+        (date(2026, 11, 12), None, Grain.MONTH, Mod.SINCE, "12 November 2026 onwards"),
+        (date(2025, 12, 12), None, Grain.YEAR, Mod.SINCE, "12 December 2025 onwards"),
+        (None, date(2026, 12, 12), Grain.MONTH, Mod.UNTIL, "up to 11 December 2026"),
+        (None, date(2026, 11, 12), Grain.MONTH, Mod.BEFORE, "before 12 November 2026"),
+        # On a month boundary, the month is honest and stays.
+        (date(2026, 11, 1), None, Grain.MONTH, Mod.SINCE, "November 2026 onwards"),
+        (None, date(2026, 12, 1), Grain.MONTH, Mod.UNTIL, "up to November 2026"),
+        (None, date(2026, 11, 1), Grain.MONTH, Mod.BEFORE, "before November 2026"),
+    ],
+)
+def test_an_open_end_names_a_month_only_on_its_boundary(start, end, grain, mod, text):
+    assert format_range(DateRange(start, end, grain, mod=mod)) == text

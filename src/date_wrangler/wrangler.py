@@ -434,7 +434,9 @@ _WEAK_LINK = re.compile(r"^\s*(?:and|&)\s*(?:the\s+)?$", re.IGNORECASE)
 #: REGRESSION: "in 2012 or 2013" was 2012 alone -- "or" linked nothing, and the second
 #: year, left without a cue, was dropped.
 _LIST_LINK = re.compile(
-    r"^\s*(?:,\s*(?:and\s+|or\s+)?|,?\s*(?:or|and/or)\s+"
+    # "(?:,\s*)?" rather than ",?\s*": after the leading \s*, a second bare \s* made a long
+    # run of spaces quadratic to match.
+    r"^\s*(?:,\s*(?:and\s+|or\s+)?|(?:,\s*)?(?:or|and/or)\s+"
     # REGRESSION: each of these left the two periods unrelated, and a bare year after
     # them unread: "Q1 FY25 as well as Q1 FY26", "2023 plus 2024".
     r"|(?:as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\+\s*)(?:the\s+)?$",
@@ -544,6 +546,7 @@ _MOD_PREFIX_ANY = re.compile(
 #: a measure -- and need no search at all.
 _PREFIX_LAST_WORDS = frozenset({
     "of", "on", "at", "after", "before", "than", "including", "from", "wef", "w.e.f", "by",
+    "e.f", "f",  # "w.e. f." and "w e f", spaced as people type it
     "since", "starting", "beginning", "commencing", "in", "with", "to", "preceding", "pre",
     "upto", "until", "untill", "till", "til", "uptil", "through", "thru", "beyond",
 })
@@ -787,13 +790,15 @@ _UNIT_OF = re.compile(
     r"\b(week|month|quarter|half|year)\s+(?:of|commencing|beginning|starting)\s+(?:the\s+)?$",
     re.IGNORECASE,
 )
+# One blank, then the rest of the run left to "\W*", which takes blanks too: "\s+\W*" tries
+# every split of a long run of blanks between the two, and so costs its length squared.
 _QUALIFIER_BEFORE = re.compile(
     r"\b(?:first\s+half|second\s+half|latter\s+half|beginning|start|early|middle|mid|late|"
-    r"end|same|this\s+time|\d{1,2}(?:st|nd|rd|th))\s+(?:of\s+|in\s+)?\W*$"
+    r"end|same|this\s+time|\d{1,2}(?:st|nd|rd|th))\s(?:\s*(?:of|in)\s)?\W*$"
     # "a year from March" is March next year, not March. Only "from now"/"from today"
     # are actually resolved, so any other tail here is a period we did not compute.
     r"|\b(?:a|an|\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+"
-    r"(?:day|week|fortnight|month|quarter|half|year)s?\s+from\s+(?:the\s+)?\W*$"
+    r"(?:day|week|fortnight|month|quarter|half|year)s?\s+from\s(?:\s*the\s)?\W*$"
     # "between 2 and 5 years ago" is a run of years; only its far end was read.
     r"|\bbetween\s+(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)\s+and\s+$"
     # "within 30 days of 15 March": a window around the date, either side of it.
@@ -1498,10 +1503,10 @@ def _propagate_year(raws: list[_Raw], links: list[str | None]) -> None:
     own = _spans_with_a_year(raws, links)
     for lo, hi in _runs(links, lambda k: k is not None and k != "compare"):
         if any(k in ("and", "list") for k in links[lo:hi]):
-            _share_year(raws[lo : hi + 1], own)
+            _share_year(raws[lo : hi + 1], links[lo:hi], own)
     for lo, hi in _runs(links, lambda k: k is not None):
         if "compare" in links[lo:hi]:
-            _share_year(raws[lo : hi + 1], own)
+            _share_year(raws[lo : hi + 1], links[lo:hi], own)
 
 
 def _spans_with_a_year(raws: list[_Raw], links: list[str | None]) -> set[int]:
@@ -1534,14 +1539,23 @@ def _runs(
         i = j
 
 
-def _share_year(members: list[_Raw], own: set[int]) -> None:
+def _share_year(members: list[_Raw], links: list[str | None], own: set[int]) -> None:
     """Give the last year stated among ``members``, and its basis, to those with none --
-    but not to a span's start whose span states a year of its own (``own``)."""
+    but not to a span's start whose span states a year of its own (``own``).
+
+    A span with none takes it at its end only, as if written there: the range step then
+    gives it to the start, and moves the start back a year if the span would run
+    backwards. "Dec to Feb and Jul 2024" is December 2023 to February 2024, as "Dec to Feb
+    2024" is. REGRESSION: every month of the span took the year, as written, and the range
+    step will not move a written year, so it refused the span and gave two months.
+    """
     stated = [r.spec for r in members if r.spec.year is not None]
     if not stated:
         return
     year, basis = stated[-1].year, stated[-1].basis
-    for r in members:
+    for i, r in enumerate(members):
+        if i < len(links) and links[i] == "range":
+            continue
         if r.spec.year is None and not r.spec.is_relative and id(r) not in own:
             r.spec = r.spec.with_(year=year)
             if r.spec.basis is None and basis is not None:
@@ -1721,7 +1735,7 @@ def parse(
     *,
     today: date | datetime | None = None,
     tz: tzinfo | None = None,
-    config: WranglerConfig = DEFAULT_CONFIG,
+    config: WranglerConfig | None = DEFAULT_CONFIG,
     diagnostics: list[Diagnostic] | None = None,
 ) -> list[DateMatch]:
     """Find every date expression in ``text``.
@@ -1732,6 +1746,11 @@ def parse(
     """
     if not isinstance(text, str):
         raise TypeError(f"text must be a str, got {type(text).__name__}")
+    if config is None:
+        config = DEFAULT_CONFIG
+    elif not isinstance(config, WranglerConfig):
+        # Checked here, not deep inside a rule as "'dict' object has no attribute".
+        raise TypeError(f"config must be a WranglerConfig, got {type(config).__name__}")
     if not text or not _might_hold_a_date(text):
         return []
 
@@ -2518,7 +2537,9 @@ def _annotate(
     return out
 
 
-_BRACKETS = re.compile(r"[ \t]*\([ \t]*([^()]*?)[ \t]*\)")
+#: Starting only where a run of blanks starts: from inside one, every position scanned
+#: to its end for a "(", and a long run took quadratic time.
+_BRACKETS = re.compile(r"(?<![ \t])[ \t]*\([ \t]*([^()]*?)[ \t]*\)")
 
 
 #: How many words back to look for the date a pair of brackets annotates.

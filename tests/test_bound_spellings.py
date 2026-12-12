@@ -42,6 +42,8 @@ FAMILIES: dict[str, tuple[list[str], list[str]]] = {
             "ever since {p}", "Since {p}", "SINCE {p}", "from {p} on", "from {p} forward",
             "from {p} forwards", "as from {p}", "with effect from {p}", "w.e.f. {p}",
             "wef {p}", "w.e.f {p}", "{p} onwards.", "since {p} onwards",
+            # REGRESSION: spaced out, the last word "f" was not one the bound words end in.
+            "w e f {p}", "w. e. f. {p}", "W.E.F. {p}", "w.e. f. {p}", "w e.f. {p}",
             "anytime since {p}", "starting with {p}",
         ],
         ["on or after {p}", "from {p}", ">= {p}", "≥ {p}", "on and after {p}"],

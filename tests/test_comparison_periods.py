@@ -153,6 +153,15 @@ def test_the_two_kinds_of_week_part_a_year_earlier_though_they_look_alike():
         # A month's last day stays its month's last.
         ("February 2029", date(2029, 3, 5), (date(2028, 2, 1), date(2028, 2, 29))),
         ("1-28 February 2029", date(2029, 3, 5), (date(2028, 2, 1), date(2028, 2, 29))),
+        # REGRESSION: a range not made of whole months took the month-end too, so days
+        # ending on the 28th gained the 29th: "last 7 days" was 8 days a year earlier.
+        ("28 February 2025", date(2025, 3, 1), (date(2024, 2, 28), date(2024, 2, 28))),
+        ("yesterday", date(2025, 3, 1), (date(2024, 2, 28), date(2024, 2, 28))),
+        ("last 7 days", date(2025, 3, 1), (date(2024, 2, 22), date(2024, 2, 28))),
+        ("last 30 days", date(2025, 3, 1), (date(2024, 1, 30), date(2024, 2, 28))),
+        ("15 to 28 February 2025", date(2025, 3, 5), (date(2024, 2, 15), date(2024, 2, 28))),
+        ("last 7 days", date(2024, 3, 1), (date(2023, 2, 23), date(2023, 2, 28))),
+        ("last month", date(2025, 3, 15), (date(2024, 2, 1), date(2024, 2, 29))),
     ],
 )
 def test_a_year_earlier_keeps_every_day_around_a_leap_day(text, today, earlier):
@@ -165,6 +174,29 @@ def test_no_range_comes_back_empty_a_year_earlier():
         for length in (1, 2, 7, 28, 29, 31):
             r = DateRange(start, start + timedelta(days=length), Grain.DAY)
             assert r.year_earlier().days in (length - 1, length, length + 1), r
+
+
+def test_a_year_earlier_moves_each_end_of_a_range_of_days_back_a_year():
+    """Unless the range is whole months, its first and last days each go back a year, as
+    they are: 29 February becomes the 28th, and no month's end is added on."""
+
+    def back(d):
+        return d.replace(year=d.year - 1, day=28) if (d.month, d.day) == (2, 29) else (
+            d.replace(year=d.year - 1)
+        )
+
+    for start in (date(2023, 1, 1) + timedelta(days=k) for k in range(3 * 366)):
+        if start.day == 1:
+            continue
+        for length in (1, 2, 7, 14, 28, 30, 31, 45):
+            r = DateRange(start, start + timedelta(days=length), Grain.DAY)
+            assert days(r.year_earlier()) == (back(r.start), back(r.end_inclusive)), r
+
+
+def test_the_period_before_a_stretch_of_a_month_keeps_its_length():
+    """REGRESSION: 15-28 February stepped back to 15-31 January, the month-end carried."""
+    r = DateRange(date(2025, 2, 15), date(2025, 3, 1), Grain.MONTH)
+    assert days(r.previous()) == (date(2025, 1, 15), date(2025, 1, 28))
 
 
 def test_an_empty_range_has_no_period_before_it():

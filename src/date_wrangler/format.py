@@ -60,15 +60,19 @@ def format_range(r: DateRange) -> str:
     if r.start is None and r.end is None:
         return "any date"
 
+    # An open end names its month only when its edge is on the month's boundary: a rolling
+    # "since last month" from the 12th is not "November onwards" (_whole_months).
+    grain = r.grain if _whole_months(r) else Grain.DAY
+
     if r.start is None:
         assert r.end is not None
         edge = r.end if r.mod is Mod.BEFORE else r.end_inclusive
         assert edge is not None
         word = "before" if r.mod is Mod.BEFORE else "up to"
-        return f"{word} {_point(edge, r.grain)}"
+        return f"{word} {_point(edge, grain)}"
 
     if r.end is None:
-        return f"{_point(r.start, r.grain)} onwards"
+        return f"{_point(r.start, grain)} onwards"
 
     if r.is_empty:
         return "an empty period"

@@ -255,7 +255,12 @@ def resolve(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
 def _latest_begun(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange | None:
     """``spec`` in the latest year before the one in progress that holds its month or day:
     a year back, or as far back as 29 February needs. None when no such year resolves."""
-    year = default_year_for(spec, today, cfg)
+    try:
+        year = default_year_for(spec, today, cfg)
+    except DateRangeOverflow:
+        # Early in year 1, the fiscal year in progress starts in year 0: no year before it.
+        # REGRESSION: "since March" on a fiscal basis raised out of parse().
+        return None
     if year is None:
         return None
     for back in range(1, 9):  # a leap day can be eight years away, across 2100

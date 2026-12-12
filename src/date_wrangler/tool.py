@@ -40,7 +40,7 @@ from .config import (
 from .format import format_iso, format_range
 from .normalize import normalize
 from .types import Anchor, Basis, DateMatch, DateRange, Grain, Mod
-from .wrangler import YEAR_GUESSED, Diagnostic, diagnose, parse
+from .wrangler import YEAR_GUESSED, Diagnostic, _resolve_today, diagnose, parse
 
 __all__ = ["NAME", "DESCRIPTION", "INPUT_SCHEMA", "OUTPUT_SCHEMA", "ToolInputError",
            "definition", "call", "resolve_dates"]
@@ -343,6 +343,12 @@ def _zone(raw: object) -> tzinfo | None:
 def _today(raw: object, zone: tzinfo | None) -> date:
     if raw is None:
         return datetime.now(zone).date() if zone is not None else date.today()
+    if isinstance(raw, datetime):
+        # As parse reads it: converted to the timezone first, and naive refused with one.
+        try:
+            return _resolve_today(raw, zone)
+        except ValueError as exc:
+            raise ToolInputError(f"today: {exc}") from None
     return _iso_day(raw, "today")
 
 
@@ -481,6 +487,11 @@ _LATER = timedelta(days=400)
 _NUMERIC_DATE = re.compile(r"\d\s*[-/.]\s*\d")
 
 
+def _copied(value: Any) -> Any:
+    """A list as a new list, so no two answers, and no answer and the defaults, share one."""
+    return list(value) if isinstance(value, list) else value
+
+
 def _settings_of(cfg: WranglerConfig) -> dict[str, Any]:
     """``cfg`` as the tool's settings, in the values its schema takes."""
     return {
@@ -599,7 +610,8 @@ def resolve_dates(
     }
     given = {name: _setting_value(name, value) for name, value in raw.items() if value is not None}
     defaults = _DEFAULTS if config is None else _settings_of(config)
-    chosen = {name: given.get(name, defaults[name]) for name in raw}
+    # Copies: the answer hands these lists to the caller, and _DEFAULTS is shared.
+    chosen = {name: _copied(given.get(name, defaults[name])) for name in raw}
     cfg = _config(chosen, strictness, base)
     # A config is the host's choice of every setting in it, so nothing is assumed.
     left_out = set() if config is not None else set(raw) - set(given)
@@ -632,7 +644,7 @@ def resolve_dates(
             together_note = setting.together[2] if setting.together and only_together else ""
             assumptions.append({
                 "setting": setting.name,
-                "assumed": chosen[setting.name],
+                "assumed": _copied(chosen[setting.name]),
                 "note": setting.note + together_note,
                 "matches": changed,
             })
@@ -641,14 +653,14 @@ def resolve_dates(
         if business and "weekend" in left_out:
             assumptions.append({
                 "setting": "weekend",
-                "assumed": chosen["weekend"],
+                "assumed": _copied(chosen["weekend"]),
                 "note": _WEEKEND_NOTE,
                 "matches": _otherwise_for(business, "weekend", [_OTHER_WEEKEND], read, chosen),
             })
         if business and "holidays" in left_out:
             assumptions.append({
                 "setting": "holidays",
-                "assumed": chosen["holidays"],
+                "assumed": _copied(chosen["holidays"]),
                 "note": _HOLIDAYS_NOTE,
                 "matches": [_where(m) for m in business],
             })
@@ -657,7 +669,7 @@ def resolve_dates(
         "text": text,
         "today": day.isoformat(),
         "settings": {
-            **chosen,
+            **{name: _copied(value) for name, value in chosen.items()},
             "of_year_basis": cfg.effective_of_year_basis.value,
             "timezone": None if zone is None else str(zone),
         },

@@ -93,3 +93,51 @@ def test_config_takes_the_right_types():
         month_number=MonthNumber.YEAR, bare_period_basis=Basis.FISCAL, strictness="strict",
     )
     assert cfg.fiscal.start_month == 7 and cfg.strictness == "strict"
+
+
+def test_config_weekend_given_as_a_list_is_kept_as_a_tuple():
+    """REGRESSION: a list was kept as it came, so the configuration could not be hashed and
+    was unequal to the same one given a tuple."""
+    cfg = WranglerConfig(weekend=[4, 5])
+    assert cfg.weekend == (4, 5) and cfg == WranglerConfig(weekend=(4, 5))
+    assert hash(cfg) == hash(WranglerConfig(weekend=(4, 5)))
+
+
+@pytest.mark.parametrize("field,value", [("weekend", 5), ("holidays", 5), ("holidays", None)])
+def test_config_names_a_collection_that_is_not_one(field, value):
+    with pytest.raises(TypeError, match=field):
+        WranglerConfig(**{field: value})
+
+
+@pytest.mark.parametrize("weekend", [(True,), (5, 6.0), ("sat",)])
+def test_config_weekend_holds_weekday_numbers_only(weekend):
+    with pytest.raises(ValueError, match="weekend must be weekdays 0-6"):
+        WranglerConfig(weekend=weekend)
+
+
+@pytest.mark.parametrize("pivot", ["68", None, 1.5, True])
+def test_config_two_digit_pivot_must_be_a_whole_number(pivot):
+    with pytest.raises(TypeError, match="two_digit_pivot must be an int"):
+        WranglerConfig(two_digit_pivot=pivot)
+
+
+def test_config_week_start_is_not_a_bool():
+    with pytest.raises(ValueError, match="week_starts_on must be 0-6"):
+        WranglerConfig(week_starts_on=True)
+
+
+@pytest.mark.parametrize("config", [{}, "fiscal", 4])
+def test_parse_names_a_config_that_is_not_one(config):
+    from date_wrangler import parse
+
+    with pytest.raises(TypeError, match="config must be a WranglerConfig"):
+        parse("Q1 2025", config=config)
+
+
+def test_parse_takes_no_config_as_the_default():
+    from datetime import date
+
+    from date_wrangler import parse
+
+    day = date(2026, 12, 12)
+    assert parse("Q1 2025", today=day, config=None) == parse("Q1 2025", today=day)
