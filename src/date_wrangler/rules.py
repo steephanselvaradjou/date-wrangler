@@ -318,12 +318,6 @@ def _relative_year_of_suffix(text: str) -> tuple[int, Basis | None] | None:
     return offset, _basis_of(said)
 
 
-def _year_offset_from_suffix(text: str) -> int | None:
-    """"Q1 last year" -> -1. None when no relative year is named."""
-    rel = _relative_year_of_suffix(text)
-    return None if rel is None else rel[0]
-
-
 def _period_suffix(text: str, cfg: WranglerConfig) -> tuple[int | None, Basis | None, int | None]:
     """The year, basis and year-offset trailing a period phrase. At most one year form. A
     relative year keeps the basis it states: "Q1 last FY" is a fiscal quarter."""

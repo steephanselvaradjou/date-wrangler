@@ -7,6 +7,14 @@ change that breaks existing callers comes only with a new major version. Entries
 The full notes for each release, with examples, are on the
 [releases page](https://github.com/steephanselvaradjou/date-wrangler/releases).
 
+## Unreleased
+
+### Fixed
+
+- `DateMatch.from_dict()` given a `span` that is not a `[start, end]` pair raised
+  `AssertionError`, and under `python -O` nothing at all until later. It raises
+  `TypeError`, naming the span.
+
 ## 2.6.0 — 2026-11-18
 
 The agent tool takes a whole configuration; a range gives the periods it is compared with

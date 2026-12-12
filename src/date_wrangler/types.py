@@ -895,7 +895,8 @@ class DateMatch:
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> DateMatch:
         span = data["span"]
-        assert isinstance(span, (list, tuple))
+        if not isinstance(span, (list, tuple)):
+            raise TypeError(f"span must be a [start, end] pair, not {type(span).__name__}")
         ends = data.get("endpoints")
         joined = data.get("joined_by")
         return cls(
