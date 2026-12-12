@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import subprocess
+import sys
 from datetime import date
 
 import pytest
@@ -310,6 +312,31 @@ def test_from_dict_ignores_the_derived_keys():
     assert DateRange.from_dict(raw) == DateRange(
         date(2025, 4, 1), date(2025, 7, 1), Grain.QUARTER, Basis.FISCAL
     )
+
+
+@pytest.mark.parametrize("span", ["4-9", 4, None, {"start": 4}])
+def test_match_from_dict_refuses_a_span_that_is_not_a_pair(span):
+    data = parse_one("Q1 2025", today=TODAY).to_dict()
+    data["span"] = span
+    with pytest.raises(TypeError, match="span"):
+        DateMatch.from_dict(data)
+
+
+def test_match_from_dict_checks_its_span_under_python_O():
+    """REGRESSION: the check was an `assert`, which `python -O` removes."""
+    code = (
+        "from datetime import date\n"
+        "from date_wrangler import DateMatch, parse_one\n"
+        "d = parse_one('Q1 2025', today=date(2026, 10, 15)).to_dict()\n"
+        "d['span'] = '4-9'\n"
+        "try:\n"
+        "    DateMatch.from_dict(d)\n"
+        "except TypeError as e:\n"
+        "    print('refused', e)\n"
+    )
+    out = subprocess.run([sys.executable, "-O", "-c", code], capture_output=True,
+                         text=True, check=True).stdout
+    assert out.startswith("refused") and "span" in out
 
 
 # ---------------------------------------------------------------------------

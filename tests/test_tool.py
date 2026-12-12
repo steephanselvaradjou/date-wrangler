@@ -842,3 +842,37 @@ def test_a_broken_sdk_is_reported_as_broken_not_as_missing(
     err = capsys.readouterr().err
     assert "could not load the MCP SDK" in err and "pywintypes" in err
     assert "pip install" not in err
+
+
+def test_changing_one_answer_changes_no_other():
+    """REGRESSION: the answer handed back the module's own default lists, so a host that
+    added Friday to one answer's weekend moved every later answer in the process."""
+    first = tool.resolve_dates("5 business days ago", today="2026-10-08")
+    want = first["matches"][0]["first_day"]
+    first["settings"]["weekend"].append("friday")
+    first["settings"]["holidays"].append("2026-10-07")
+    for a in first["assumptions"]:
+        if isinstance(a["assumed"], list):
+            a["assumed"].append("2026-10-06")
+    again = tool.resolve_dates("5 business days ago", today="2026-10-08")
+    assert again["matches"][0]["first_day"] == want
+    assert again["settings"]["weekend"] == ["saturday", "sunday"]
+    assert again["settings"]["holidays"] == []
+
+
+def test_today_as_a_datetime_is_read_in_the_timezone_as_parse_reads_it():
+    """REGRESSION: the tool took a datetime's own date and ignored the timezone, so at
+    23:00 UTC a reader in Kolkata, already on the 13th, was answered for the 12th."""
+    from datetime import timezone
+
+    late = datetime(2026, 12, 12, 23, 0, tzinfo=timezone.utc)
+    kolkata = ZoneInfo("Asia/Kolkata")
+    answer = tool.resolve_dates("today", today=late, timezone="Asia/Kolkata")
+    assert answer["today"] == "2026-12-13"
+    assert answer["today"] == str(parse("today", today=late, tz=kolkata)[0].range.start)
+    assert tool.resolve_dates("today", today=late)["today"] == "2026-12-12"
+
+
+def test_a_naive_datetime_with_a_timezone_is_refused_as_parse_refuses_it():
+    with pytest.raises(tool.ToolInputError, match="naive"):
+        tool.resolve_dates("today", today=datetime(2026, 12, 12, 23), timezone="Asia/Kolkata")

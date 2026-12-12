@@ -97,6 +97,17 @@ def _side_by_side() -> Iterator[tuple[str, list[tuple[date, date]]]]:
     # A span with no year of its own takes the one written beside it.
     yield "Jan-Mar vs Apr-Jun 2024", [Q1_2024, (date(2024, 4, 1), date(2024, 7, 1))]
     yield "Jan to Mar and Jul to Sep 2024", [Q1_2024, (date(2024, 7, 1), date(2024, 10, 1))]
+    # A span that wraps a year takes the year written beside it at its end, as "Dec-Feb
+    # 2024" does on its own. REGRESSION: both its months took the year, so the span ran
+    # backwards, was refused, and came back as two months, December the later.
+    winter = (date(2023, 12, 1), date(2024, 3, 1))
+    summer = (date(2024, 7, 1), date(2024, 10, 1))
+    yield "Dec to Feb and Jul to Sep 2024", [winter, summer]
+    yield "Dec-Feb, Jul-Sep 2024", [winter, summer]
+    yield "Dec to Feb and Jul 2024", [winter, (date(2024, 7, 1), date(2024, 8, 1))]
+    yield "Dec-Feb vs Jul-Sep 2024", [winter, summer]
+    yield "Jul-Sep and Dec-Feb 2024", [summer, winter]
+    yield "Q4 to Q1 and Q3 2024", [(date(2023, 10, 1), date(2024, 4, 1)), summer]
     yield "compare Jan to Mar 2024 with Apr to Jun 2024", [
         Q1_2024, (date(2024, 4, 1), date(2024, 7, 1))
     ]

@@ -129,7 +129,7 @@ _BARE_YEAR = r"(?:19|20|21)\d{2}"
 #: And a fiscal or calendar one: "Q1 last FY", "June of this fiscal year", "H2 of the
 #: financial year". REGRESSION: each was the calendar period with the fiscal year a second,
 #: unrelated date, and "June of this fiscal year" lost June altogether.
-_FC_Y = r"[fc]\.?y\.?(?![\w'])(?!\s*-?\s*'?\d)"  # "FY", "CY" with no number after
+_FC_Y = r"[fc]\.?y\.?(?![\w'])(?!\s*(?:-\s*)?'?\d)"  # "FY", "CY" with no number after
 _REL_YEAR = (
     rf"(?:(?:the\s+)?(?:{_DIRWORD}|this|current)\s+(?:(?:{_BASIS_WORD}\s+)?year|{_FC_Y})"
     rf"|the\s+(?:{_BASIS_WORD}\s+year|{_FC_Y}))"
@@ -316,12 +316,6 @@ def _relative_year_of_suffix(text: str) -> tuple[int, Basis | None] | None:
     offset = 0 if word in ("this", "current") else _direction_of(word)
     said = m.group("basis") or m.group("basis2") or m.group("fc")
     return offset, _basis_of(said)
-
-
-def _year_offset_from_suffix(text: str) -> int | None:
-    """"Q1 last year" -> -1. None when no relative year is named."""
-    rel = _relative_year_of_suffix(text)
-    return None if rel is None else rel[0]
 
 
 def _period_suffix(text: str, cfg: WranglerConfig) -> tuple[int | None, Basis | None, int | None]:
@@ -970,9 +964,9 @@ _LABELLED_FORMS = tuple(
         rf"\s*(?P<basis>{_BASIS_TAG})\s+(?P<qh>{_QH})(?P<tail>.*)",          # fiscal Q3 [2024]
         rf"\s*(?P<qh>{_QH})\s+(?P<basis>fiscal|financial|calendar|fy|cy)\s*",  # Q3 fiscal
         rf"\s*(?P<qh>{_QH})['/-](?P<yr>\d{{2}}(?:\d{{2}})?)\s*",               # Q3'24 Q3/2024
-        rf"\s*(?P<yr>(?:19|20)\d{{2}})\s*-?\s*(?P<qh>{_QH})\s*",                # 2024-Q3 2024Q3
+        rf"\s*(?P<yr>(?:19|20)\d{{2}})\s*(?:-\s*)?(?P<qh>{_QH})\s*",                # 2024-Q3 2024Q3
         rf"\s*(?P<basis>{_FY_WORD}|{_CY_WORD})[\s-]*'?(?P<yr>\d{{2,4}})"          # FY2024-25 Q3
-        rf"(?P<span>[-/]'?\d{{2,4}})?\s*-?\s*(?P<qh>{_QH})\s*",
+        rf"(?P<span>[-/]'?\d{{2,4}})?\s*(?:-\s*)?(?P<qh>{_QH})\s*",
         r"\s*(?P<qh>[1-4]\s*q|[12]\s*h)\s*'?(?P<yr>\d{2,4})\s*",             # 3Q24 1H2024
     )
 )
@@ -1291,7 +1285,7 @@ _MONTH_JOINED_YEAR = (
 #: progress, as "this fiscal year" is. REGRESSION: "the last month of the fiscal year" was
 #: last month, and "the end of the fiscal year" nothing.
 _THE_BASIS_UNIT = (
-    rf"(?:{_BASIS_WORD}\s+{_UNIT}|{_FY_WORD}|{_CY_WORD})(?![\w'])(?!\s*-?\s*'?\d)"
+    rf"(?:{_BASIS_WORD}\s+{_UNIT}|{_FY_WORD}|{_CY_WORD})(?![\w'])(?!\s*(?:-\s*)?'?\d)"
 )
 _FULL_YEAR_WORD = {"f": "fiscal year", "c": "calendar year"}
 #: The same, named from this one: "the fiscal year", "last FY", "the following FY".
@@ -1530,11 +1524,11 @@ _CALENDAR_WEEK = r"(?:calendar\s+week|cal\s+week|cw|kw)"
 _WEEK_YEAR_SUFFIX = rf"(?:[-/](?:19|20)\d{{2}}(?!\d)|(?:\s*,)?{_YEAR_SUFFIX})"
 #: "week 11", "week #11", "week no. 11", "week number 11". REGRESSION: "week number 11 of
 #: 2024" was the 11th of January.
-_WEEK_NO = r"\s*\.?\s*(?:#|no\.?|num(?:ber)?\.?)?\s*"
+_WEEK_NO = r"\s*(?:\.\s*)?(?:(?:#|no\.?|num(?:ber)?\.?)\s*)?"
 #: "2024-W11", and the year in front of a week written out: "2024wk11", "2024 week 11".
 #: REGRESSION: "2024 week 11" was week 11 of this year, and "2024-wk11" ran from the
 #: start of 2024 to the week.
-_YEAR_WEEK = r"((?:19|20)\d{2})\s*-?\s*(?:w|wk|week)\s*(\d{1,2})\b"
+_YEAR_WEEK = r"((?:19|20)\d{2})\s*(?:-\s*)?(?:w|wk|week)\s*(\d{1,2})\b"
 
 
 def _p_iso_week_compact(text: str, cfg: WranglerConfig) -> Spec | None:
@@ -1697,7 +1691,7 @@ _M_RUN = (
 )
 #: After the fiscal year, as the month_counted rule takes it: not counted in something
 #: else, since "FY24 M3 of Q2" is not FY24's.
-_FY_M = rf"\s*-?\s*{_M_RUN}(?!\s*(?:of|in)\b)"
+_FY_M = rf"\s*(?:-\s*)?{_M_RUN}(?!\s*(?:of|in)\b)"
 #: "M3" might be a money-supply measure -- "FY24 M3 growth" -- so it is read a little below
 #: certain, as a bare "2024" is.
 _M_CONFIDENCE = 0.8
@@ -1790,7 +1784,7 @@ def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | No
     again_at = rf"{_said(word)}$"
     confidence = 1.0
     if m is None and unit is Grain.MONTH:
-        m = re.fullmatch(rf"\s*(?P<fy>{_FY_YEAR})\s*-?\s*(?P<run>{_M_RUN})\s*", text, re.I)
+        m = re.fullmatch(rf"\s*(?P<fy>{_FY_YEAR})\s*(?:-\s*)?(?P<run>{_M_RUN})\s*", text, re.I)
         again_at, confidence = r"m$", _M_CONFIDENCE
     if not m:
         return None
@@ -2519,7 +2513,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "fy_range",
         rf"\b{_FY_WORD}\s*'?\d{{2,4}}\s*[-/]\s*'?\d{{2,4}}\b(?![\s,]+{_MONTH}\b)"
-        rf"(?!\s*-?\s*{_QH}(?!\w))(?!{_FY_WEEKS}|{_FY_MONTHS}|{_FY_M}|{_YEAR_END_AFTER})",
+        rf"(?!\s*(?:-\s*)?{_QH}(?!\w))(?!{_FY_WEEKS}|{_FY_MONTHS}|{_FY_M}|{_YEAR_END_AFTER})",
         _p_fy_range,
     ),
     # "9M 2024", "9M FY24": the first months of a year, as results are reported.
@@ -2535,12 +2529,12 @@ RULES: tuple[Rule, ...] = (
         "labelled_period",
         rf"\b(?:{_BASIS_TAG}\s+{_QH}{_YEAR_SUFFIX}"
         rf"|{_QH}\s+(?:fiscal|financial|calendar)\b"
-        rf"|{_QH}\s+(?:fy|cy)\b(?!\s*-?\s*'?\d)"  # not "1H FY-24", whose FY has its year
+        rf"|{_QH}\s+(?:fy|cy)\b(?!\s*(?:-\s*)?'?\d)"  # not "1H FY-24", whose FY has its year
         rf"|{_QH}['/-]\d{{2}}(?:\d{{2}})?(?!\d)"
         # Not when the quarter has a year of its own: "FY24 - Q3" is a label, "2023 - H2
         # 2024" a range from 2023 to H2 2024.
-        rf"|(?:19|20)\d{{2}}\s*-?\s*{_QH}(?!\s*'?\d)"
-        rf"|(?:{_FY_WORD}|{_CY_WORD})[\s-]*'?\d{{2,4}}(?:[-/]'?\d{{2,4}})?\s*-?\s*{_QH}(?!\s*'?\d)"
+        rf"|(?:19|20)\d{{2}}\s*(?:-\s*)?{_QH}(?!\s*'?\d)"
+        rf"|(?:{_FY_WORD}|{_CY_WORD})[\s-]*'?\d{{2,4}}(?:[-/]'?\d{{2,4}})?\s*(?:-\s*)?{_QH}(?!\s*'?\d)"
         rf"|(?:[1-4]\s*q|[12]\s*h)\s*'?\d{{2,4}})(?!\w)",
         _p_labelled_period,
     ),

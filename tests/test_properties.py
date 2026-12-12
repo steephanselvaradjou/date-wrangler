@@ -91,6 +91,33 @@ def test_parse_never_raises(text, cfg, today):
     assert isinstance(parse(text, today=today, config=cfg), list)
 
 
+#: Phrases that look a year back or on from today, or name a fiscal year around it.
+_REACHING = [
+    "since March", "since 15 March", "since 29 February", "from March", "until March",
+    "March", "15 March", "Q1", "since Q1", "FY24", "this fiscal year", "last year",
+    "next year", "next quarter", "last FYE", "same month last year", "W1", "week 52",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "today", [date.min, date(1, 3, 31), date(1, 12, 31), date(9999, 1, 1), date.max]
+)
+@pytest.mark.parametrize(
+    "cfg",
+    [
+        WranglerConfig(),
+        WranglerConfig(year_basis=Basis.FISCAL),
+        WranglerConfig(fiscal=FiscalCalendar(7, YearLabel.START_YEAR), year_basis=Basis.FISCAL),
+        WranglerConfig(fiscal=FiscalCalendar(10), year_basis=Basis.FISCAL),
+    ],
+)
+def test_parse_never_raises_at_either_end_of_the_calendar(today, cfg):
+    """REGRESSION: "since March" on a fiscal basis, on 1 January of year 1, looked for the
+    year before the fiscal year in progress, which starts in year 0, and raised."""
+    for text in _REACHING:
+        assert isinstance(parse(text, today=today, config=cfg), list), text
+
+
 @given(text=texts, cfg=configs, today=todays)
 @SETTINGS
 def test_spans_index_the_input_and_do_not_overlap(text, cfg, today):

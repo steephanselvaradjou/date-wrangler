@@ -143,11 +143,18 @@ def _units(start: date, end: date, grain: Grain) -> int:
     return n
 
 
-def _last_back(last: date, grain: Grain, periods: int) -> date:
-    """An inclusive last day moved back ``periods`` units. A month's last day stays a
-    month's last day, so the end of February 2025 a year back is 29 February 2024."""
+def _last_back(first: date, last: date, grain: Grain, periods: int) -> date:
+    """The inclusive last day of a range from ``first`` to ``last``, moved back ``periods``
+    units. In a range of whole months -- one starting on the 1st -- a month's last day stays
+    a month's last day, so February 2025 a year back is all of February 2024. Days that
+    only happen to end on a month's last keep their length: 22-28 February 2025 gives
+    22-28 February 2024, not the 29th as well."""
     moved = _advance(last, grain, -periods)
-    if grain in _MONTHS_PER_GRAIN and last.day == calendar.monthrange(last.year, last.month)[1]:
+    if (
+        grain in _MONTHS_PER_GRAIN
+        and first.day == 1
+        and last.day == calendar.monthrange(last.year, last.month)[1]
+    ):
         moved = moved.replace(day=calendar.monthrange(moved.year, moved.month)[1])
     return moved
 
@@ -641,7 +648,7 @@ class DateRange:
             return replace(
                 self,
                 start=_advance(self.start, self.grain, -1),
-                end=_last_back(last, self.grain, 1) + timedelta(days=1),
+                end=_last_back(self.start, last, self.grain, 1) + timedelta(days=1),
             )
         length = self.end - self.start
         try:
@@ -681,7 +688,7 @@ class DateRange:
         # The inclusive last day, not the exclusive end: a range ending on 28 February 2028
         # ends before 29 February, and moving that a year back gave 28 February 2027 -- a
         # day short, and an empty range for the 28th alone.
-        last = _last_back(self.end - timedelta(days=1), Grain.YEAR, 1)
+        last = _last_back(self.start, self.end - timedelta(days=1), Grain.YEAR, 1)
         return replace(
             self, start=_advance(self.start, Grain.YEAR, -1), end=last + timedelta(days=1)
         )
@@ -895,7 +902,8 @@ class DateMatch:
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> DateMatch:
         span = data["span"]
-        assert isinstance(span, (list, tuple))
+        if not isinstance(span, (list, tuple)):
+            raise TypeError(f"span must be a [start, end] pair, not {type(span).__name__}")
         ends = data.get("endpoints")
         joined = data.get("joined_by")
         return cls(
