@@ -7,7 +7,14 @@ change that breaks existing callers comes only with a new major version. Entries
 The full notes for each release, with examples, are on the
 [releases page](https://github.com/steephanselvaradjou/date-wrangler/releases).
 
-## Unreleased
+## 2.6.1 — 2026-12-12
+
+Fixes from a full review of 2.6.0. Long runs of blanks no longer slow parsing down; a
+span over a new year in a list keeps its year; the agent tool, `previous()`,
+`year_earlier()` and `WranglerConfig` each lose a bug. **Changes answers** in the three
+families marked below. Every answer that differs from 2.6.0 -- over 7,650 phrases under
+eight configurations on three days -- is in one of them; the release checks that showed
+it are now in the repository (`scripts/`).
 
 ### Fixed
 
