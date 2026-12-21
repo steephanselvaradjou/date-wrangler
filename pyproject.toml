@@ -73,7 +73,7 @@ packages = ["src/date_wrangler"]
 # Ship the source and the tests, nothing else. Without an explicit list hatchling sweeps
 # in whatever is lying around -- the Hypothesis example database alone added ~600 files.
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "tests", "skills", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml"]
+only-include = ["src", "tests", "benchmark", "skills", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml"]
 exclude = ["**/.hypothesis", "**/__pycache__", "**/*.pyc"]
 
 [tool.pytest.ini_options]

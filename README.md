@@ -33,6 +33,13 @@ range, a fiscal quarter is a `QUARTER`-grain range on the fiscal basis. That one
 is what lets days, weeks, quarters, fiscal years and open-ended intervals share an API
 instead of each needing their own.
 
+**Check it yourself.** The [benchmark](https://github.com/steephanselvaradjou/date-wrangler/tree/main/benchmark)
+is 392 phrases with the ranges they mean, worked out independently of this library: "last
+week" on a Monday, fiscal years starting in April, July and October, leap days, "since
+March" asked in February. date-wrangler reads 362 of them, dateparser 164. It lists what
+date-wrangler gets wrong, too: counting from a day (`a week from today`), holidays and
+other languages.
+
 ## Install
 
 ```bash
