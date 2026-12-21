@@ -1,5 +1,10 @@
 # date-wrangler
 
+[![CI](https://github.com/steephanselvaradjou/date-wrangler/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/steephanselvaradjou/date-wrangler/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/date-wrangler)](https://pypi.org/project/date-wrangler/)
+[![Python](https://img.shields.io/pypi/pyversions/date-wrangler)](https://pypi.org/project/date-wrangler/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/steephanselvaradjou/date-wrangler/blob/main/LICENSE)
+
 Wrangles messy human dates into clean ranges: parses `last quarter`, `since March`,
 `15 Jan 2024`.
 
@@ -14,6 +19,8 @@ straight to a query.
 > **Status: stable.** The public API follows semantic versioning: a change that breaks
 > existing callers comes only with a new major version. What changed in each release is in
 > the [changelog](https://github.com/steephanselvaradjou/date-wrangler/blob/main/CHANGELOG.md).
+> See [What counts as a breaking change](#what-counts-as-a-breaking-change) for what that
+> means for the answers themselves.
 
 ## Why another date library
 
@@ -140,6 +147,27 @@ To keep a preset's date but quote nothing — for a condition whose column is a 
 filled in later — take quoting off:
 `dataclasses.replace(SqlDialect.redshift(), quote_open="", quote_close="")` writes
 `<column> >= DATE '2025-04-01' AND <column> < DATE '2025-07-01'`.
+
+**What `.sql()` puts in the query, and what it does not.** It writes the dates into the SQL
+text rather than passing them as parameters. That is safe because of what the dates are: a
+`DateRange` holds `datetime.date` objects, never text, and every literal is written from
+`date.isoformat()`, which can only produce digits and hyphens. Nothing a person typed
+reaches the SQL through a date. Typing `'; DROP TABLE orders --` gets you no match at all,
+not a query.
+
+The column name is a different matter. It is yours, and it goes into the text as you gave
+it: with the default `.plain()` dialect it is not quoted or checked at all, and with a
+quoting dialect it is quoted, with any quote character inside it doubled. Pass a column name
+from your own code or an allow-list, never from user input. If your codebase sends every
+value as a bound parameter, skip `.sql()` and bind the bounds yourself. The half-open
+shape is the part that matters:
+
+```python
+cur.execute(
+    "SELECT * FROM orders WHERE order_date >= %s AND order_date < %s",
+    (r.start, r.end),   # an open side is None: leave that half of the condition out
+)
+```
 
 **Printing never shows the exclusive end.** `str(r)` reports the last day *inside* the
 range, because `[2025-09-04, 2025-09-05)` reads as two days however correct the bracket is:
@@ -1040,6 +1068,36 @@ pytest
 ```
 
 Without the `mcp` extra the MCP server's tests are skipped and everything else runs.
+
+## What counts as a breaking change
+
+A parser can break you in two ways: by changing its API, or by changing its answers. The
+second matters as much as the first. If `"last week"` covered a different seven days after
+an upgrade, your code would still run, and your reports would quietly change.
+
+| Change | Released as |
+|---|---|
+| A public name removed or renamed, a signature or return type changed, a configuration option removed | a new **major** version only |
+| A phrase that was misread is now read correctly | a **patch** or **minor** version, marked *Changes answers* |
+| A deliberate new reading of a phrase under the default settings | a **minor** version, marked *Changes answers*, with the old reading and how to keep it |
+| A phrase that found nothing is now understood | a **minor** version |
+| Speed, error messages, documentation | any version |
+
+No answer changes silently. Before every release, every phrase in the test corpus is read
+under eight configurations on three different days and compared with the previous release
+(`scripts/answer_sweep.py`). Each difference is reviewed, and each one that ships is listed
+under **Changes answers** in the
+[changelog](https://github.com/steephanselvaradjou/date-wrangler/blob/main/CHANGELOG.md).
+
+To take fixes but no new readings, pin the minor version you tested with a
+compatible-release specifier, `date-wrangler~=X.Y.0`. To hold your answers fixed, pin the
+exact version and read the changelog before you move it.
+
+## Security
+
+`.sql()` writes dates, never user text, into the query; see
+[What `.sql()` puts in the query](#ranges-are-half-open). To report a vulnerability, see
+[SECURITY.md](https://github.com/steephanselvaradjou/date-wrangler/blob/main/SECURITY.md).
 
 ## License
 
