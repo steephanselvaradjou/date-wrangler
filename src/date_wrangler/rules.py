@@ -48,6 +48,10 @@ __all__ = ["Rule", "RULES", "parse_year_token"]
 _MONTH = alt(MONTH_NAMES)
 _ORD = rf"(?:{alt(ORDINALS)}|\d{{1,2}}(?:st|nd|rd|th)?)"
 _NUM = rf"(?:\d{{1,4}}|{alt(CARDINALS)})"
+#: Not a count put on a day: "1 month from today" is a month on, not fiscal month 1, and
+#: "1 quarter from Friday" is not Q1. REGRESSION: both were read as the period, and "from
+#: today" as a second answer, open-ended.
+_NOT_COUNTED_ON = r"(?!\s+(?:from|following|past)\s)"
 #: A count where "a couple of" may stand for one: "a couple of weeks ago", "the last couple
 #: of months", "in a couple of days". Only in those rules -- see vocab.COUPLE.
 _COUNT = rf"(?:{_NUM}|(?:a\s+)?couple\s+of)"
@@ -1130,9 +1134,19 @@ def _p_ago(text: str, cfg: WranglerConfig) -> Spec | None:
     # "before"/"after" belong here as well as in the modifier prefixes, or "6 month
     # before" falls through to the fiscal-month rule and answers with the sixth month.
     direction = 1 if m.group(3).lower() in _AGO_FUTURE else -1
-    return Spec(
-        Kind.AGO, count=count * _scale_of(m.group(2)), unit=unit, direction=direction
-    )
+    return _counted(count, m.group(2), unit, direction)
+
+
+def _counted(count: int, word: str, unit: Grain, direction: int) -> Spec:
+    """One period ``count`` units away: "3 months ago", "in 2 weeks".
+
+    A fortnight is fourteen days, not a period of the calendar, so "a fortnight ago" is the
+    day fourteen days back. REGRESSION: it was read as two weeks, and so as the whole week
+    two weeks back.
+    """
+    if word.lower().startswith("fortnight"):
+        return Spec(Kind.AGO, count=count * 14, unit=Grain.DAY, direction=direction)
+    return Spec(Kind.AGO, count=count * _scale_of(word), unit=unit, direction=direction)
 
 
 def _p_relative_fy(text: str, cfg: WranglerConfig) -> Spec | None:
@@ -2303,17 +2317,19 @@ def _p_period_edge(text: str, cfg: WranglerConfig) -> Spec | None:
 
 
 def _p_in_future(text: str, cfg: WranglerConfig) -> Spec | None:
-    """"in 3 days", "2 weeks from now", "3 months from today".
+    """"in 3 days", "2 weeks from now".
 
-    One period that far ahead, matching "3 months ago" in the other direction. Without
-    this "3 months from today" matched only "today" and answered with a single day.
+    One period that far ahead, matching "3 months ago" in the other direction. Not "from
+    today": that names the day counted from, and the count is put on it as on any other
+    day -- "3 months from today" is the 14th of March, as "3 months from 14 December" is
+    (``wrangler._counted_on``).
     """
     # "after 6 months" is a duration from now; "after March" is the AFTER modifier and is
     # handled elsewhere. The number is what tells them apart.
     m = re.match(rf"\s*(?:in|after|within)\s+({_COUNT})\s+({_UNIT})\b", text, re.IGNORECASE)
     if m is None:
         m = re.match(
-            rf"\s*({_COUNT})\s+({_UNIT})\s+from\s+(?:now|today)\b", text, re.IGNORECASE
+            rf"\s*({_COUNT})\s+({_UNIT})\s+from\s+now\b", text, re.IGNORECASE
         )
     if m is None:
         return None
@@ -2321,12 +2337,11 @@ def _p_in_future(text: str, cfg: WranglerConfig) -> Spec | None:
     unit = _unit_of(m.group(2))
     if count is None or unit is None:
         return None
-    count *= _scale_of(m.group(2))
     if re.match(r"\s*within\b", text, re.IGNORECASE):
         # "within 30 days" is the whole window, as "within the next 30 days" is. REGRESSION:
         # it was the one day thirty days out.
-        return Spec(Kind.RELATIVE, count=count, unit=unit, direction=1)
-    return Spec(Kind.AGO, count=count, unit=unit, direction=1)
+        return Spec(Kind.RELATIVE, count=count * _scale_of(m.group(2)), unit=unit, direction=1)
+    return _counted(count, m.group(2), unit, 1)
 
 
 def _p_months_of_year(text: str, cfg: WranglerConfig) -> Spec | None:
@@ -2641,7 +2656,7 @@ RULES: tuple[Rule, ...] = (
         # Not a year with "year" after it, which no one counts in: in "in 2024 year end",
         # 2024 is the year. REGRESSION: it was 2,024 years from now, the year 4050.
         rf"\b(?:(?:in|after|within)\s+(?!(?:19|20|21)\d{{2}}\s+(?:year|yr)\b(?!s)){_COUNT}"
-        rf"\s+{_UNIT}|{_COUNT}\s+{_UNIT}\s+from\s+(?:now|today))\b",
+        rf"\s+{_UNIT}|{_COUNT}\s+{_UNIT}\s+from\s+now)\b",
         _p_in_future,
     ),
     Rule(
@@ -2769,7 +2784,11 @@ RULES: tuple[Rule, ...] = (
     # otherwise read as "the 3rd month".
     Rule("ago", rf"\b{_COUNT}\s+{_UNIT}\s+(?:{_AGO_WORDS})\b", _p_ago),
     # Singular "month" only: an ordinal position is "the third month", never "months".
-    Rule("fiscal_month", rf"\b(?:the\s+)?{_ORD}\s+month\b{_YEAR_SUFFIX}", _p_fiscal_month),
+    Rule(
+        "fiscal_month",
+        rf"\b(?:the\s+)?{_ORD}\s+month\b{_NOT_COUNTED_ON}{_YEAR_SUFFIX}",
+        _p_fiscal_month,
+    ),
     Rule(
         "relative_fy",
         rf"\b{_DIRWORD}\s+(?:{_NUM}\s+)?(?:{_FY_WORD}|{_CY_WORD})\b",
@@ -2870,7 +2889,8 @@ RULES: tuple[Rule, ...] = (
         "quarter",
         # "Q1-end 2024" is Q1 2024, as "year-end 2024" is the year. REGRESSION: it was a
         # span from Q1 to the end of 2024.
-        rf"\b(?:{_QWORD}\s*[1-4](?!\d)|{_ORD}\s*{_QWORD})(?:-end\b)?{_YEAR_SUFFIX}\b",
+        rf"\b(?:{_QWORD}\s*[1-4](?!\d)|{_ORD}\s*{_QWORD}{_NOT_COUNTED_ON})(?:-end\b)?"
+        rf"{_YEAR_SUFFIX}\b",
         _p_quarter,
     ),
     Rule(

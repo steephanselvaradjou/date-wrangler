@@ -590,6 +590,14 @@ _FROM_FORWARD = re.compile(r"^\s*(?:forwards?|on)(?=\s*(?:[.,;:!?)]|$))", re.IGN
 _DAY_KINDS = frozenset({Kind.ABS_DAY, Kind.DAY_KEYWORD, Kind.WEEKDAY})
 
 
+def _a_day_from_today(spec: Spec) -> bool:
+    """One day named from today -- "today", "tomorrow", "Friday", "next Monday" -- which a
+    count can move on from, as it moves on from "15 March". Not a run of weekdays."""
+    return spec.kind is Kind.DAY_KEYWORD or (
+        spec.kind is Kind.WEEKDAY and spec.weekday_span is None
+    )
+
+
 def _names_a_day(spec: Spec) -> bool:
     """Whether ``spec`` is one day: "15 March", but also "15th of March", "the 15th", "the
     last day of March", "the first Monday of March" -- a day picked out of a period.
@@ -1141,6 +1149,8 @@ _FROM_DATE_GAP = re.compile(r"^\s*(?:(?:to|than|of)\s+)?$", re.IGNORECASE)
 #: later than". REGRESSION: "3 days earlier than 15 March" and "two weeks later than 1
 #: April" counted from today, the date beside them a second answer.
 _COUNTS_FROM = re.compile(r"\b(?:before|after|prior|earlier|later|ahead)\s*$", re.IGNORECASE)
+#: A count back that names the day it counts from straight after: "a week ago today".
+_AGO_DAY = re.compile(r"\bago\s*$", re.IGNORECASE)
 #: "3 days ahead of 15 March" is three days before it, whatever "3 days ahead" means alone.
 _AHEAD_OF = re.compile(r"\bahead\s*$", re.IGNORECASE)
 _OF_GAP = re.compile(r"^\s+of\s+(?:the\s+)?$", re.IGNORECASE)
@@ -1244,10 +1254,22 @@ def _joined(prev: _Raw, raw: _Raw, text: str, cfg: WranglerConfig) -> _Raw | Non
     if (
         a.kind is Kind.AGO
         and a.unit is not None
+        and not a.business
+        and b.kind is Kind.DAY_KEYWORD
+        and _AGO_DAY.search(text[prev.start : prev.end])
+        and not gap.strip()
+    ):
+        # "a week ago today", "a year ago yesterday": the day, counted back. REGRESSION: it
+        # was the whole week a week back, with today a second answer beside it.
+        shift = (-(a.count or 1), a.unit)
+        return _Raw("shift", b.with_(shift=shift), prev.start, raw.end)
+    if (
+        a.kind is Kind.AGO
+        and a.unit is not None
         and (not a.business or _names_a_day(b))
         and _FROM_DATE_GAP.match(gap)
         and (counted := _COUNTS_FROM.search(text[prev.start : prev.end])) is not None
-        and not b.is_relative
+        and (not b.is_relative or _a_day_from_today(b))
     ):
         # Each word takes only its own gap: "prior to", "earlier/later than", "ahead of".
         word = counted.group(0).strip().lower()
@@ -1603,7 +1625,9 @@ def _counted_on(raw: _Raw, text: str, floor: int) -> _Raw | None:
     """The date moved by a count written around it: "two weeks from 1 April", "1 April +
     2 weeks", "15 March minus 3 days". None when there is no such count."""
     spec = raw.spec
-    if spec.shift is not None or spec.is_relative or spec.mod is not None:
+    if spec.shift is not None or spec.mod is not None:
+        return None
+    if spec.is_relative and not _a_day_from_today(spec):
         return None
     window = max(floor, raw.start - 32)
     # The patterns only where they could match: most dates have neither.

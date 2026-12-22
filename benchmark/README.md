@@ -64,16 +64,16 @@ dateparser 1.5.1 (language detection on, its default settings otherwise).
 | to date (`YTD`, `QTD`) | 16 | 16 | 0 |
 | fiscal (April, July and October years) | 42 | 42 | 0 |
 | span (`Dec 2025 to Feb 2026`, `Q2-Q3 2025`) | 13 | 13 | 0 |
-| counted (`a week from today`, `a fortnight ago`) | 20 | 0 | 15 |
+| counted (`a week from today`, `a fortnight ago`) | 20 | 20 | 15 |
 | other forms (times, holidays, other languages) | 18 | 8 | 10 |
 | not a date (`version 2.0.1`, `room 1204`) | 10 | 10 | 10 |
-| **all** | **392** | **362** | **164** |
+| **all** | **392** | **382** | **164** |
 
 This is not a contest dateparser was built for. It returns one instant, so a phrase that
 means a week, a quarter or "everything since March" can only be scored as wrong, and that is
 most of its gap. On single days it ties on relative days and weekdays, reads fewer written
-formats, and reads counted phrases, holidays and other languages, which date-wrangler does
-not. The corpus leans toward
+formats and counted phrases, and reads holidays and other languages, which date-wrangler
+does not. The corpus leans toward
 ranges because that is the question this library answers; read the categories, not the
 total.
 
@@ -82,9 +82,6 @@ total.
 Every case it misses is listed in `tests/test_benchmark_corpus.py`, and the test fails if
 that list goes stale in either direction.
 
-- **Counting from a day**, 0 of 20: `a week from today` and `a fortnight ago` come back
-  as the whole week; `2 weeks from tomorrow` comes back as tomorrow; `a week ago today` as
-  last week.
 - **Not read at all**: `Christmas 2026`, `New Year's Day 2025`, `the 20th`,
   `two Fridays ago`, and other languages (`15 de marzo de 2024`, `15. März 2024`,
   `15 mars 2024`, `avant-hier`, `pasado mañana`).

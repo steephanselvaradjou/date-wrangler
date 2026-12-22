@@ -156,9 +156,11 @@ def test_what_stays_as_it_was(text: str, dates: list[tuple[str, str, object]]) -
     assert [(str(m.range.start), str(m.range.end), m.range.mod) for m in found] == dates
 
 
-@pytest.mark.parametrize("text", ["a year from March", "two weeks from Friday"])
+@pytest.mark.parametrize("text", ["a year from March"])
 def test_counted_on_from_a_period_is_flagged_not_guessed(text: str) -> None:
-    """Twelve months starting in March, or March next year? Left flagged as unread."""
+    """Twelve months starting in March, or March next year? Left flagged as unread. A count
+    from one day -- "two weeks from Friday" -- has no such doubt, and is read: see
+    test_counted_days.py."""
     found, diags = diagnose(text, today=TODAY)
     assert all(m.confidence <= 0.5 for m in found)
     assert any("from" in d.reason for d in diags)

@@ -24,10 +24,6 @@ pytestmark = pytest.mark.skipif(
 
 #: Cases this library reads differently from every accepted answer, as (text, today).
 KNOWN_MISSES = {
-    # Counting from a day: read as the week around it, or as the starting day.
-    *((text, day) for text in ("a week from today", "2 weeks from tomorrow",
-                               "a fortnight ago", "a week ago today")
-      for day in ("2026-12-14", "2026-02-10", "2024-02-29", "2024-12-31", "2025-03-31")),
     # Not read at all.
     ("Christmas 2026", "2026-12-14"),
     ("New Year's Day 2025", "2026-12-14"),

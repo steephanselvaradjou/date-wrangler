@@ -7,6 +7,37 @@ change that breaks existing callers comes only with a new major version. Entries
 The full notes for each release, with examples, are on the
 [releases page](https://github.com/steephanselvaradjou/date-wrangler/releases).
 
+## Unreleased
+
+A count from a named day now lands on that day. "a week from today" is one day, a week on;
+it was the whole week after this one. "2 weeks ago", which names no day, is still that week.
+
+### Changed
+
+- **Changes answers.** A count from today, tomorrow, yesterday or a weekday is the day it
+  lands on, as a count from a written date already was: `a week from today`,
+  `3 months from today`, `2 weeks from tomorrow`, `3 days before tomorrow`,
+  `a week from Friday`, `two weeks from next Monday`. `a week from today` and
+  `3 months from today` were the week and the month; `2 weeks from tomorrow` was tomorrow;
+  `a week from Friday` was Friday at confidence 0.5. A day counted from today now reports
+  the calendar basis, as `today` does: `10 days from today` keeps its day.
+- **Changes answers.** `1 month from today`, `1 quarter from Friday`,
+  `1 month from 15 March 2025`: a month or a quarter on. They were fiscal month 1 or Q1,
+  with "from today" a second answer running on from today.
+- **Changes answers.** `a week ago today`, `a year ago yesterday`: the day counted back.
+  They were the whole week or year back, with today or yesterday as a second answer.
+- **Changes answers.** A fortnight is fourteen days, not a week of the calendar:
+  `a fortnight ago` and `in a fortnight` are the day fourteen days away. They were the
+  week two weeks away. `last fortnight` and `next fortnight` are unchanged.
+
+### Added
+
+- `benchmark/`: 392 date phrases with the ranges they mean, worked out independently of
+  this library, and a script that scores readers against them. date-wrangler's misses are
+  listed and kept in step by a test.
+- `SECURITY.md`, and in the README: what counts as a breaking change, and what `.sql()`
+  puts into a query.
+
 ## 2.6.1 — 2026-12-12
 
 Fixes from a full review of 2.6.0. Long runs of blanks no longer slow parsing down; a

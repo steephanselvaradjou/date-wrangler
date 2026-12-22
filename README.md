@@ -36,9 +36,9 @@ instead of each needing their own.
 **Check it yourself.** The [benchmark](https://github.com/steephanselvaradjou/date-wrangler/tree/main/benchmark)
 is 392 phrases with the ranges they mean, worked out independently of this library: "last
 week" on a Monday, fiscal years starting in April, July and October, leap days, "since
-March" asked in February. date-wrangler reads 362 of them, dateparser 164. It lists what
-date-wrangler gets wrong, too: counting from a day (`a week from today`), holidays and
-other languages.
+March" asked in February. date-wrangler reads 382 of them, dateparser 164. It lists what
+date-wrangler gets wrong, too: holidays, other languages, and a day of the month written
+alone (`the 20th`).
 
 ## Install
 
@@ -606,8 +606,9 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Same period back | `same quarter last year`, `same month of last year`, `same quarter LY`, `this time last year`, and on the fiscal calendar: `same quarter last FY` |
 | Weekend | `this weekend`, `next weekend`, `last weekend` |
 | Period edges | `month end`, `EOM`, `E.O.M.`, `end-of-month`, `EOQ`, `end of the quarter`, `end of 1Q 2024`, `year start`, `last day of month`, `last workday of the month`, and of the fiscal year: `fiscal year end`, `FY end`, `FYE`, `fiscal year start`. With its year, a year's start is that year's: `year start 2024`, `fiscal year start 2024`, `2024 F.Y. start` |
-| Ahead | `in 3 days`, `2 weeks from now`, `3 months from today` |
-| Fortnights | `a fortnight ago`, `last fortnight`, `next fortnight` |
+| Ahead | `in 3 days`, `2 weeks from now`, `in 3 months` — the period that far ahead: `in 2 weeks` is that week, `in 3 months` that month |
+| Counted from a day | `a week from today`, `2 weeks from tomorrow`, `3 months from today`, `a week from Friday`, `two weeks from next Monday`, `a week ago today`, `a year ago yesterday`, `3 days before tomorrow` — the one day the count lands on, as from a written date: `2 weeks from 15 March` |
+| Fortnights | `a fortnight ago` and `in a fortnight` (the day fourteen days away), `last fortnight`, `next fortnight` |
 | Day idioms | `day before yesterday`, `day after tomorrow` |
 | Written formats | `15-Mar-2024`, `15 Mar 24`, `Mar-24`, `Mar/24`, `15.03.2024`, `2024/03/15`, and a day's parts joined any way: `15 Mar-24`, `15-March 24`, `15thMarch 2024`, `March/15/2024` |
 | Timestamps | `2024-03-15T14:30:00Z`, `Mar 15 14:30:00`, `Wed, 15 Mar 2024 14:30:00 GMT` |
