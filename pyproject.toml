@@ -73,7 +73,7 @@ packages = ["src/date_wrangler"]
 # Ship the source and the tests, nothing else. Without an explicit list hatchling sweeps
 # in whatever is lying around -- the Hypothesis example database alone added ~600 files.
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "tests", "skills", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml"]
+only-include = ["src", "tests", "benchmark", "skills", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml"]
 exclude = ["**/.hypothesis", "**/__pycache__", "**/*.pyc"]
 
 [tool.pytest.ini_options]
@@ -86,6 +86,10 @@ src = ["src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+# One statement per module, its re-exports ("name as name") included.
+combine-as-imports = true
 
 [tool.mypy]
 python_version = "3.10"

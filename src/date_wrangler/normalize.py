@@ -80,8 +80,10 @@ _COUNT_UNIT = re.compile(
 )
 #: A number that is a unit's own, not a count of the next one: the 3 of "week 3-week 5",
 #: whose hyphen runs to week 5. REGRESSION: it was read as "3 weeks", and the run split.
+# The blanks after the optional "#" belong to it: "\s*(?:#)?\s*" tries every split of a run
+# of blanks between the two, and so costs its length squared.
 _NUMBERED_UNIT = re.compile(
-    rf"\b(?:{alt(UNIT_WORDS)})s?\s*(?:#|no\.?|num(?:ber)?\.?)?\s*$", re.IGNORECASE
+    rf"\b(?:{alt(UNIT_WORDS)})s?\s*(?:(?:#|no\.?|num(?:ber)?\.?)\s*)?$", re.IGNORECASE
 )
 
 

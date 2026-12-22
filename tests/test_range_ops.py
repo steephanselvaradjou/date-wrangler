@@ -13,8 +13,7 @@ from datetime import MAXYEAR, date, timedelta
 from itertools import pairwise
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
+from hypothesis import given, settings, strategies as st
 
 from date_wrangler import (
     Anchor,

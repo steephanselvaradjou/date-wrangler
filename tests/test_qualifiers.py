@@ -290,12 +290,14 @@ def test_period_edges(text, start, end):
         ("in 3 days", date(2025, 9, 7), date(2025, 9, 8)),
         ("in 2 weeks", date(2025, 9, 15), date(2025, 9, 22)),
         ("2 weeks from now", date(2025, 9, 15), date(2025, 9, 22)),
-        ("3 months from today", date(2025, 12, 1), date(2026, 1, 1)),
+        ("3 months from today", date(2025, 12, 4), date(2025, 12, 5)),
         ("in a month", date(2025, 10, 1), date(2025, 11, 1)),
     ],
 )
 def test_future_relative(text, start, end):
-    """REGRESSION: "3 months from today" matched only "today" and answered one day."""
+    """REGRESSION: "3 months from today" matched only "today" and answered today. It is now
+    the day three months on, as "3 months from 4 September" is; "in 3 months", which names
+    no day, is still the month."""
     assert rng(text) == (start, end)
 
 

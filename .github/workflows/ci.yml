@@ -75,6 +75,29 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
 
+  # Coverage once, with the MCP extra so the server counts too, uploaded to Codecov for the
+  # README badge. Signed in with GitHub's OIDC token, so no secret is stored here; until the
+  # repository is switched on at codecov.io the upload fails, and is allowed to.
+  coverage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev,mcp]" pytest-cov
+      - run: pytest -q --cov=date_wrangler --cov-report=xml --cov-report=term
+      - uses: codecov/codecov-action@v5
+        with:
+          files: coverage.xml
+          use_oidc: true
+          fail_ci_if_error: false
+
   build:
     runs-on: ubuntu-latest
     steps:

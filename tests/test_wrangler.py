@@ -860,6 +860,32 @@ def test_a_remembered_reading_is_the_configurations_own():
         assert rng("Q3 2024-25", fiscal) == (date(2024, 10, 1), date(2025, 1, 1))
 
 
+def test_equal_configurations_share_their_readings():
+    """A caller that builds its configuration per request -- a web handler, the tool, the
+    MCP server -- reads with the same settings each time. Keyed by the object, each copy
+    started an empty memory; keyed by its settings, they share one."""
+    from date_wrangler.wrangler import _READINGS
+
+    _READINGS.clear()
+    parse("Q1 2024", today=TODAY, config=WranglerConfig(week_starts_on=6))
+    parse("Q1 2024", today=TODAY, config=WranglerConfig(week_starts_on=6))
+    assert len(_READINGS) == 1
+    parse("Q1 2024", today=TODAY, config=WranglerConfig(week_starts_on=0))
+    assert len(_READINGS) == 2
+
+
+def test_an_emptied_memory_is_not_handed_back():
+    """The configuration used last is found without hashing it. Emptying the memory must
+    forget that too, or the same object would be handed what was thrown away."""
+    from date_wrangler.wrangler import _READINGS
+
+    cfg = WranglerConfig()
+    parse("Q1 2024", today=TODAY, config=cfg)
+    assert _READINGS.of(cfg)
+    _READINGS.clear()
+    assert _READINGS.of(cfg) == {}
+
+
 def test_remembered_readings_are_bounded():
     """A caller may make a configuration per request, and text is unbounded: neither may
     grow the memory without limit."""
@@ -869,7 +895,7 @@ def test_remembered_readings_are_bounded():
     cfg = WranglerConfig()
     for year in range(1000, 1000 + _MAX_READINGS + 200):
         parse(f"Q1 {year}", today=TODAY, config=cfg)
-    assert all(len(readings) <= _MAX_READINGS for _, readings in _READINGS.values())
+    assert all(len(readings) <= _MAX_READINGS for readings in _READINGS.values())
     for k in range(_MAX_CONFIGS * 3):
         parse("Q1 2024", today=TODAY, config=WranglerConfig(two_digit_pivot=k))
     assert len(_READINGS) <= _MAX_CONFIGS

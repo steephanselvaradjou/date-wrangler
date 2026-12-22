@@ -1,5 +1,11 @@
 # date-wrangler
 
+[![CI](https://github.com/steephanselvaradjou/date-wrangler/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/steephanselvaradjou/date-wrangler/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/steephanselvaradjou/date-wrangler/branch/main/graph/badge.svg)](https://codecov.io/gh/steephanselvaradjou/date-wrangler)
+[![PyPI](https://img.shields.io/pypi/v/date-wrangler)](https://pypi.org/project/date-wrangler/)
+[![Python](https://img.shields.io/pypi/pyversions/date-wrangler)](https://pypi.org/project/date-wrangler/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/steephanselvaradjou/date-wrangler/blob/main/LICENSE)
+
 Wrangles messy human dates into clean ranges: parses `last quarter`, `since March`,
 `15 Jan 2024`.
 
@@ -14,6 +20,8 @@ straight to a query.
 > **Status: stable.** The public API follows semantic versioning: a change that breaks
 > existing callers comes only with a new major version. What changed in each release is in
 > the [changelog](https://github.com/steephanselvaradjou/date-wrangler/blob/main/CHANGELOG.md).
+> See [What counts as a breaking change](https://github.com/steephanselvaradjou/date-wrangler#what-counts-as-a-breaking-change) for what that
+> means for the answers themselves.
 
 ## Why another date library
 
@@ -26,6 +34,13 @@ range, a fiscal quarter is a `QUARTER`-grain range on the fiscal basis. That one
 is what lets days, weeks, quarters, fiscal years and open-ended intervals share an API
 instead of each needing their own.
 
+**Check it yourself.** The [benchmark](https://github.com/steephanselvaradjou/date-wrangler/tree/main/benchmark)
+is 392 phrases with the ranges they mean, worked out independently of this library: "last
+week" on a Monday, fiscal years starting in April, July and October, leap days, "since
+March" asked in February. date-wrangler reads 382 of them, dateparser 164. It lists what
+date-wrangler gets wrong, too: holidays, other languages, and a day of the month written
+alone (`the 20th`).
+
 ## Install
 
 ```bash
@@ -34,7 +49,7 @@ pip install date-wrangler
 
 Python 3.10+. No runtime dependencies, except `tzdata` on Windows — which ships no system
 timezone database, so the standard library needs it for the optional `tz=` argument.
-`pip install "date-wrangler[mcp]"` adds the [MCP server](#an-mcp-server) for AI agents.
+`pip install "date-wrangler[mcp]"` adds the [MCP server](https://github.com/steephanselvaradjou/date-wrangler#an-mcp-server) for AI agents.
 
 ## The core model
 
@@ -140,6 +155,27 @@ To keep a preset's date but quote nothing — for a condition whose column is a 
 filled in later — take quoting off:
 `dataclasses.replace(SqlDialect.redshift(), quote_open="", quote_close="")` writes
 `<column> >= DATE '2025-04-01' AND <column> < DATE '2025-07-01'`.
+
+**What `.sql()` puts in the query, and what it does not.** It writes the dates into the SQL
+text rather than passing them as parameters. That is safe because of what the dates are: a
+`DateRange` holds `datetime.date` objects, never text, and every literal is written from
+`date.isoformat()`, which can only produce digits and hyphens. Nothing a person typed
+reaches the SQL through a date. Typing `'; DROP TABLE orders --` gets you no match at all,
+not a query.
+
+The column name is a different matter. It is yours, and it goes into the text as you gave
+it: with the default `.plain()` dialect it is not quoted or checked at all, and with a
+quoting dialect it is quoted, with any quote character inside it doubled. Pass a column name
+from your own code or an allow-list, never from user input. If your codebase sends every
+value as a bound parameter, skip `.sql()` and bind the bounds yourself. The half-open
+shape is the part that matters:
+
+```python
+cur.execute(
+    "SELECT * FROM orders WHERE order_date >= %s AND order_date < %s",
+    (r.start, r.end),   # an open side is None: leave that half of the condition out
+)
+```
 
 **Printing never shows the exclusive end.** `str(r)` reports the last day *inside* the
 range, because `[2025-09-04, 2025-09-05)` reads as two days however correct the bracket is:
@@ -534,7 +570,7 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Tax year | `tax year 2025-26`, `this tax year`, `last tax year`, `tax year start`, `tax year end 2024`, `Q1 of the tax year`, `tax week 3`, `tax year to date` — the fiscal year on your fiscal calendar, read exactly as `fiscal year` is: `tax year 2025-26` is F.Y. 2025-26, whose income `AY 2026-27` assesses. A fiscal calendar starts on the first of a month, so the UK's personal tax year, from 6 April, is read from 1 April; one that ends on a day given — `the tax year ending 5 April 2024` — ends there. `tax` before anything but a year changes nothing: `tax day`, `tax YTD` |
 | Split years | `2024-25`, `2012/13` with no FY follow `year_basis`, as any year does: on a fiscal basis the fiscal year 2024-25 (and `Q3 2024-25` its third quarter); on a calendar basis the years 2024 to 2025, of which `Q3 2024-25` is not one period, so `diagnose` says to write `FY2024-25`. `2011-12` is a fiscal year on a fiscal basis and December 2011 on a calendar one |
 | Quarter spellings | `Q3'24`, `Q3-2024`, `2024-Q3`, `2024Q3`, `FY24 Q3`, `3Q24`, `1H24`, `1HFY24`, `fiscal Q3`, `Q3 FY` — and a quarter, half or month beside its year: `Q3 in 2024`, `Q3/FY24`, `FY 2024 Qtr 3`, `2024 - third quarter`, `June in 2024`, `Mar/2024`, `2024 March`, and run together: `2024QTR3`, `FY2024-25QTR3`, `Qtr 3-24`, `2024March`, `MarchFY24`. A spaced dash after the label is a span, as `June - FY25` always was; before it, a heading: `FY24 - Q3`, `2024 - March` |
-| Years and labelled periods | `2024`, `the year 2024`, `Q1 of 2024`, `January 2024`, `CY2024` — see [which calendar](#configuration) for how a year is read |
+| Years and labelled periods | `2024`, `the year 2024`, `Q1 of 2024`, `January 2024`, `CY2024` — see [which calendar](https://github.com/steephanselvaradjou/date-wrangler#configuration) for how a year is read |
 | Fiscal month index | `third month of FY24`, `twelfth month`, `month 3 of FY24`, `FY24 month 3`, `fiscal month 3`, `months 3-5 of FY24`, and as reports head a column: `FY24 M3`, `FY24-M03`, `FY24 M3-M5`, read at confidence 0.8, since `M3` may be the money supply. Only straight after the fiscal year and only `M1` to `M12`: `M3 FY24`, `BMW M3 FY24` and `FY24 M25` read FY24 alone |
 | Month of a fiscal year | `June FY25`, `Jun-FY25`, `FY25 June`, `June FY 2024-25`, `Oct to Mar FY25` — the June *inside* FY25, so June 2024 with an April year; `June 2025` stays June 2025 |
 | Relative | `last 3 months`, `next 2 quarters`, `3 months ago`, `this week`, `yesterday` — and spelt short: `last 3months`, `3mos ago`, `last mth`, `prev quarter`, `a couple of weeks ago`, `yday`, `tmrw`. A single letter for a unit (`3m`) is not read: it is minutes or millions as often as months |
@@ -571,8 +607,9 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Same period back | `same quarter last year`, `same month of last year`, `same quarter LY`, `this time last year`, and on the fiscal calendar: `same quarter last FY` |
 | Weekend | `this weekend`, `next weekend`, `last weekend` |
 | Period edges | `month end`, `EOM`, `E.O.M.`, `end-of-month`, `EOQ`, `end of the quarter`, `end of 1Q 2024`, `year start`, `last day of month`, `last workday of the month`, and of the fiscal year: `fiscal year end`, `FY end`, `FYE`, `fiscal year start`. With its year, a year's start is that year's: `year start 2024`, `fiscal year start 2024`, `2024 F.Y. start` |
-| Ahead | `in 3 days`, `2 weeks from now`, `3 months from today` |
-| Fortnights | `a fortnight ago`, `last fortnight`, `next fortnight` |
+| Ahead | `in 3 days`, `2 weeks from now`, `in 3 months` — the period that far ahead: `in 2 weeks` is that week, `in 3 months` that month |
+| Counted from a day | `a week from today`, `2 weeks from tomorrow`, `3 months from today`, `a week from Friday`, `two weeks from next Monday`, `a week ago today`, `a year ago yesterday`, `3 days before tomorrow` — the one day the count lands on, as from a written date: `2 weeks from 15 March` |
+| Fortnights | `a fortnight ago` and `in a fortnight` (the day fourteen days away), `last fortnight`, `next fortnight` |
 | Day idioms | `day before yesterday`, `day after tomorrow` |
 | Written formats | `15-Mar-2024`, `15 Mar 24`, `Mar-24`, `Mar/24`, `15.03.2024`, `2024/03/15`, and a day's parts joined any way: `15 Mar-24`, `15-March 24`, `15thMarch 2024`, `March/15/2024` |
 | Timestamps | `2024-03-15T14:30:00Z`, `Mar 15 14:30:00`, `Wed, 15 Mar 2024 14:30:00 GMT` |
@@ -588,9 +625,9 @@ previous month` is February 2024, `2024 vs prior year` is 2023, and `Q1 2024 ver
 quarter last year` is Q1 2023 — not periods counted back from today, which nobody named. On
 its own, `the year before` has nothing to count from, and says so.
 
-[tests/test_formats.py](tests/test_formats.py) holds every shape above with the answer it
+[tests/test_formats.py](https://github.com/steephanselvaradjou/date-wrangler/blob/main/tests/test_formats.py) holds every shape above with the answer it
 must give, including real requests read exactly as they arrived
-([tests/additional_formats.txt](tests/additional_formats.txt)).
+([tests/additional_formats.txt](https://github.com/steephanselvaradjou/date-wrangler/blob/main/tests/additional_formats.txt)).
 
 **`<period> to date` runs from the start of the period up to and including today.** For
 the current period that is the period so far — `this year to date` is the same window as
@@ -623,7 +660,7 @@ date, so these are left alone on purpose:
 | `the year before`, on its own | before what? With a date beside it — `2024 vs the year before` — it is read |
 
 Version numbers, prices, phone numbers, invoice IDs, scores and measurements are all left
-alone too. See [tests/test_realworld.py](tests/test_realworld.py) for the full corpus.
+alone too. See [tests/test_realworld.py](https://github.com/steephanselvaradjou/date-wrangler/blob/main/tests/test_realworld.py) for the full corpus.
 
 ### Telling "nothing there" from "couldn't read it"
 
@@ -1041,6 +1078,36 @@ pytest
 
 Without the `mcp` extra the MCP server's tests are skipped and everything else runs.
 
+## What counts as a breaking change
+
+A parser can break you in two ways: by changing its API, or by changing its answers. The
+second matters as much as the first. If `"last week"` covered a different seven days after
+an upgrade, your code would still run, and your reports would quietly change.
+
+| Change | Released as |
+|---|---|
+| A public name removed or renamed, a signature or return type changed, a configuration option removed | a new **major** version only |
+| A phrase that was misread is now read correctly | a **patch** or **minor** version, marked *Changes answers* |
+| A deliberate new reading of a phrase under the default settings | a **minor** version, marked *Changes answers*, with the old reading and how to keep it |
+| A phrase that found nothing is now understood | a **minor** version |
+| Speed, error messages, documentation | any version |
+
+No answer changes silently. Before every release, every phrase in the test corpus is read
+under eight configurations on three different days and compared with the previous release
+(`scripts/answer_sweep.py`). Each difference is reviewed, and each one that ships is listed
+under **Changes answers** in the
+[changelog](https://github.com/steephanselvaradjou/date-wrangler/blob/main/CHANGELOG.md).
+
+To take fixes but no new readings, pin the minor version you tested with a
+compatible-release specifier, `date-wrangler~=X.Y.0`. To hold your answers fixed, pin the
+exact version and read the changelog before you move it.
+
+## Security
+
+`.sql()` writes dates, never user text, into the query; see
+[What `.sql()` puts in the query](https://github.com/steephanselvaradjou/date-wrangler#ranges-are-half-open). To report a vulnerability, see
+[SECURITY.md](https://github.com/steephanselvaradjou/date-wrangler/blob/main/SECURITY.md).
+
 ## License
 
-MIT © 2026 Steephan Selvaradjou — see [LICENSE](LICENSE).
+MIT © 2026 Steephan Selvaradjou — see [LICENSE](https://github.com/steephanselvaradjou/date-wrangler/blob/main/LICENSE).

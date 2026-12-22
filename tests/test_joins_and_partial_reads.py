@@ -182,8 +182,6 @@ def test_ordinary_spans_are_unchanged(text):
         ("yesterday afternoon", "afternoon"),
         ("next Monday week", "week"),
         ("a week on Monday", "a week on"),
-        ("two weeks from Friday", "two weeks from"),
-        ("3 days from Monday", "3 days from"),
     ],
 )
 def test_a_dropped_qualifier_lowers_confidence_and_says_what_it_was(text, dropped):
