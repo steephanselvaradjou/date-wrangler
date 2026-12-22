@@ -7,7 +7,7 @@ change that breaks existing callers comes only with a new major version. Entries
 The full notes for each release, with examples, are on the
 [releases page](https://github.com/steephanselvaradjou/date-wrangler/releases).
 
-## Unreleased
+## 2.7.0 — 2026-12-22
 
 A count from a named day now lands on that day. "a week from today" is one day, a week on;
 it was the whole week after this one. "2 weeks ago", which names no day, is still that week.
