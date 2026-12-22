@@ -12,13 +12,15 @@ enough for a slow machine and far below what any quadratic pattern takes.
 
 from __future__ import annotations
 
+import importlib
+import pkgutil
 import re
 import time
 from datetime import date
 
 import pytest
 
-import date_wrangler.wrangler as wrangler
+import date_wrangler
 from date_wrangler import parse, substitute
 from date_wrangler.rules import RULES
 
@@ -47,14 +49,32 @@ SEEDS = sorted(
     "15/03/2024",
 ]
 
-PATTERNS = [(r.name, re.compile(r.pattern, re.IGNORECASE)) for r in RULES if r.pattern] + [
-    (name, value) for name, value in vars(wrangler).items() if isinstance(value, re.Pattern)
-]
+def _compiled_in_the_package() -> list[tuple[str, re.Pattern[str]]]:
+    """Every compiled pattern any module of the package holds, once each. Not just the
+    parser's: a pattern moved to another module must still be timed here."""
+    seen: dict[int, tuple[str, re.Pattern[str]]] = {}
+    for info in pkgutil.iter_modules(date_wrangler.__path__):
+        if info.name in ("mcp_server", "__main__"):
+            continue  # an optional dependency, and an entry point; neither reads text
+        module = importlib.import_module(f"date_wrangler.{info.name}")
+        for name, value in vars(module).items():
+            if isinstance(value, re.Pattern):
+                seen.setdefault(id(value), (f"{info.name}.{name}", value))
+    return list(seen.values())
+
+
+PATTERNS = [
+    (r.name, re.compile(r.pattern, re.IGNORECASE)) for r in RULES if r.pattern
+] + _compiled_in_the_package()
 
 
 SHORT, LONG = 1500, 6000  # a run four times as long: linear time x4, quadratic x16
 GROWTH = 9
 NOTICEABLE = 0.005  # seconds; below this a ratio is timer noise
+#: A pattern that seems to grow too fast is timed once more at twice the length: linear time
+#: doubles, quadratic time quadruples. One slow measurement of the short run -- a busy
+#: machine -- made a linear pattern look quadratic, and this tells the two apart.
+CONFIRM, CONFIRM_GROWTH = 2 * LONG, 2.8  # between x2 and x4
 
 
 def _took(pattern: re.Pattern[str], text: str) -> float:
@@ -74,8 +94,11 @@ def test_no_pattern_slows_more_than_linearly_on_a_run_of_spaces_after_any_word()
             if long < NOTICEABLE:
                 continue
             short = _took(pattern, seed + " " * SHORT + "x")
-            if long > GROWTH * max(short, 1e-4):
-                slow.append((name, seed, round(short, 4), round(long, 4)))
+            if long <= GROWTH * max(short, 1e-4):
+                continue
+            longer = _took(pattern, seed + " " * CONFIRM + "x")
+            if longer > CONFIRM_GROWTH * long:
+                slow.append((name, seed, round(short, 4), round(long, 4), round(longer, 4)))
     assert not slow, slow
 
 

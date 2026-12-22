@@ -37,6 +37,19 @@ it was the whole week after this one. "2 weeks ago", which names no day, is stil
   listed and kept in step by a test.
 - `SECURITY.md`, and in the README: what counts as a breaking change, and what `.sql()`
   puts into a query.
+- A coverage badge, from a CI job that uploads to Codecov.
+
+### Internal
+
+- `rules.py` and `wrangler.py`, 2,900 and 2,700 lines, are split into modules of 300 to 600
+  lines each, by stage and by kind of rule. Nothing moved changes an answer: every phrase
+  in the test suite reads the same under 24 settings before and after. Both modules still
+  export what they did.
+- The memory of rule readings is kept per configuration's settings rather than per object,
+  so a configuration built per request with the same settings shares one.
+- Three patterns that slowed quadratically on a long run of blanks are rewritten to match
+  the same text in linear time. Each is only applied to a few characters, so no call was
+  slow, but the test that times every pattern now covers every module in the package.
 
 ## 2.6.1 — 2026-12-12
 

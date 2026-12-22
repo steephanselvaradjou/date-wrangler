@@ -87,6 +87,10 @@ src = ["src"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 
+[tool.ruff.lint.isort]
+# One statement per module, its re-exports ("name as name") included.
+combine-as-imports = true
+
 [tool.mypy]
 python_version = "3.10"
 strict = true

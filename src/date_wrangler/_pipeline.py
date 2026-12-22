@@ -1,0 +1,575 @@
+"""The steps :func:`.wrangler.parse` takes after scanning: years shared and moved back, the
+day each relative period counts from, one match or a span resolved into ranges, and the
+diagnostics and confidence that go with them.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+from datetime import date, timedelta
+
+from ._connectors import (
+    _ARTICLE,
+    _COMPARISON_LEAD,
+    _ENDS_IN_WEEKDAY,
+    _GAP_WORDS,
+    _NTH_LEAD,
+    _NTH_TAIL,
+    _QUALIFIER_AFTER,
+    _QUALIFIER_BEFORE,
+    _RANGE_LEAD,
+    _SPLIT_YEAR_TAIL,
+    _UNIT_OF,
+    _WEEKDAY_THEN_WEEK,
+    _WEEKS_ON,
+    Diagnostic,
+    _Raw,
+)
+from ._linking import _apply_modifier, _unify
+from .config import WranglerConfig
+from .normalize import Normalized
+from .resolve import UnresolvableSpec, default_year_for, resolve
+from .spec import Kind, Spec
+from .types import DateMatch, DateRange, Grain, grain_rank
+from .vocab import (
+    MONTH_NAMES,
+    WEEKDAY_DISPLAY,
+    WEEKDAY_NAMES,
+    alt,
+)
+
+#: The link before a match, as the caller sees it. "and" and a comma both list.
+_JOINED_BY = {"and": "list", "list": "list", "compare": "compare", "range": "range"}
+
+#: A relative period that counts from whatever was just named: "the previous month", "the
+#: same quarter last year", "prior year", "the year before".
+_COUNTS_FROM_NAMED = re.compile(
+    r"^(?:the\s+)?(?:previous|prior|preceding|same)\b"
+    r"|^(?:the\s+)?(?:day|week|fortnight|month|quarter|half|year)\s+(?:before|after)\b",
+    re.IGNORECASE,
+)
+
+
+#: "vs LY", "against PY": the finance shorthand for the same period last year. Read only
+#: straight after a comparison word -- on its own "PY" is as likely a file extension.
+_SHORT_YEAR_BACK = re.compile(
+    rf"\s*{_GAP_WORDS}(?:vs\.?|v/s|versus|against|compared\s+(?:to|with)|as\s+against"
+    r"|(with|to|and))\s+(ly|py)\b",
+    re.IGNORECASE,
+)
+
+
+_LY_OR_PY = re.compile(r"\b[LlPp][Yy]\b")
+
+
+def _short_years_back(raws: list[_Raw], text: str) -> list[_Raw]:
+    """Add "LY" and "PY" where a comparison ends in one: "Q1 2024 vs LY", "Q1 FY25 claims
+    vs PY", "compare Q1 2024 with LY".
+
+    REGRESSION: neither was read, so the comparison had one side.
+    """
+    if ("y" not in text and "Y" not in text) or _LY_OR_PY.search(text) is None:
+        return raws
+    out: list[_Raw] = []
+    for i, raw in enumerate(raws):
+        out.append(raw)
+        m = _SHORT_YEAR_BACK.match(text, raw.end)
+        if m is None or (i + 1 < len(raws) and m.end() > raws[i + 1].start):
+            continue
+        # "with", "to" and "and" compare only after a word that says so, as between dates.
+        if m.group(1) and not _COMPARISON_LEAD.search(text[max(0, raw.start - 40) : raw.start]):
+            continue
+        out.append(_Raw("same_period", Spec(Kind.THIS_PERIOD, year_offset=-1), *m.span(2)))
+    return out
+
+
+def _is_same_period(spec: Spec) -> bool:
+    """"the same period last year", "LY": a period with no unit of its own."""
+    return spec.kind is Kind.THIS_PERIOD and spec.unit is None
+
+
+#: "a year earlier", "3 months before": a count back from whatever was just named.
+_EARLIER = re.compile(r"\b(?:earlier|before|prior)\s*$", re.IGNORECASE)
+
+
+def _periods_moved_back(raws: list[_Raw], links: list[str | None], text: str) -> set[int]:
+    """Make a period named only as another moved back into that period, moved back.
+
+    "Q1 2024 vs the same period last year" is Q1 2023, "YTD vs LY" last year's year to
+    date, "March 2024 vs a year earlier" March 2023 and "vs 3 months earlier" December
+    2023. REGRESSION: "the same period last year" was all of last year, and "a year
+    earlier" the year before today -- each a period nobody compared with. Returns where
+    that was done; the spec there is now its partner's, moved.
+    """
+    out: set[int] = set()
+    for k, link in enumerate(links):
+        if link is None or link == "range":
+            continue
+        a, b = raws[k], raws[k + 1]
+        if b.rule == "same_period" and _is_same_period(b.spec):
+            years = b.spec.year_offset or -1
+            b.spec = a.spec.with_(year_offset=(a.spec.year_offset or 0) + years)
+            out.add(k + 1)
+        elif (
+            b.rule == "ago"
+            and (unit := b.spec.unit) is not None
+            and (count := b.spec.count)
+            and a.spec.shift is None
+            and _EARLIER.search(text[b.start : b.end])
+        ):
+            if unit is Grain.YEAR:
+                b.spec = a.spec.with_(year_offset=(a.spec.year_offset or 0) - count)
+            else:
+                b.spec = a.spec.with_(shift=(-count, unit))
+            out.add(k + 1)
+    return out
+
+
+def _anchors(
+    raws: list[_Raw],
+    links: list[str | None],
+    text: str,
+    day: date,
+    cfg: WranglerConfig,
+    moved_back: set[int],
+) -> dict[int, date]:
+    """The day each relative period counts from, when it is not today.
+
+    "March 2024 compared to the previous month" is February 2024, not the month before
+    today; "2024 vs prior year" is 2023. REGRESSION: both counted from today, so the
+    comparison was against a period nobody named. A period already moved back from its
+    partner (:func:`_periods_moved_back`) is its partner's, and counts from where it does.
+    """
+    out: dict[int, date] = {}
+    for k, link in enumerate(links):
+        if link is None or link == "range" or k + 1 in moved_back:
+            continue
+        a, b = raws[k], raws[k + 1]
+        if a.spec.is_relative or not b.spec.is_relative:
+            continue
+        if not _COUNTS_FROM_NAMED.match(text[b.start : b.end]):
+            continue
+        try:
+            start = resolve(a.spec, day, cfg).start
+        except UnresolvableSpec:
+            continue
+        if start is not None:
+            out[k + 1] = start
+    return out
+
+
+def _number_groups(
+    matches: list[DateMatch], groups: list[tuple[int, str | None]]
+) -> list[DateMatch]:
+    """Give each match its group, numbered 0, 1, 2... in the order they appear.
+
+    Inside :func:`parse` a group is known by the index of its first scanned fragment, which
+    counts fragments that never became a match. The caller should not see that. Most text
+    holds one date, already in group 0, so most matches are returned as they are.
+    """
+    number: dict[int, int] = {}
+    out: list[DateMatch] = []
+    for m, (run, joined) in zip(matches, groups, strict=True):
+        n = number.setdefault(run, len(number))
+        out.append(m if n == 0 and joined is None else replace(m, group=n, joined_by=joined))
+    return out
+#: Matches that can describe a noun -- "the March figures", "the Q1 numbers", "the 15 March
+#: meeting" -- and so leave "the" to the noun. An ordinal is not one: "the 15th of March".
+_DESCRIBES = re.compile(
+    rf"(?:{alt(MONTH_NAMES)}|{alt(WEEKDAY_NAMES)}|today|yesterday|tomorrow)\b"
+    r"|'|\d(?!\d*(?:st|nd|rd|th)\b)|[qh]\s*\d|[fc]\.?y\.?\s*'?\d",
+    re.IGNORECASE,
+)
+
+
+def _take_article(matches: list[DateMatch], text: str) -> list[DateMatch]:
+    """Give "the" to the phrase it belongs to: "the year 2013", "the last quarter".
+
+    It was left outside the match, so replacing the phrase kept it and wrote "sales for the
+    January 2013 to December 2013". "the 1990s" always took its "the". A match that can
+    describe a noun -- "the March figures" -- leaves it alone, since there the article is
+    the noun's: "the March 2026 figures" is the right rewrite.
+    """
+    out: list[DateMatch] = []
+    floor = 0
+    for m in matches:
+        lo, hi = m.span
+        start = max(floor, lo - 12)
+        # Most matches have no "the" in front; a substring test turns them away cheaply.
+        if "the" not in text[start:lo].lower():
+            out.append(m)
+            floor = hi
+            continue
+        article = _ARTICLE.search(text, start, lo)
+        if article is not None and not _DESCRIBES.match(m.text):
+            m = replace(m, text=text[article.start() : hi], span=(article.start(), hi))
+        out.append(m)
+        floor = m.span[1]
+    return out
+
+
+def _diagnostics_to_original(
+    diags: list[Diagnostic] | None, mark: int, norm: Normalized
+) -> None:
+    """Re-point the diagnostics added since ``mark`` at the caller's string.
+
+    They are found in the normalised text, where "¼" is three characters, so a span taken
+    there can run past the end of what the caller passed. Matches are mapped in
+    :func:`_emit`; this does the same for everything that did not become one.
+    """
+    if diags is None:
+        return
+    for k in range(mark, len(diags)):
+        d = diags[k]
+        lo, hi = norm.to_original(*d.span)
+        diags[k] = replace(d, text=norm.original[lo:hi], span=(lo, hi))
+
+
+def _flag_unread_qualifiers(
+    matches: list[DateMatch],
+    body: str,
+    norm: Normalized,
+    diags: list[Diagnostic] | None,
+) -> list[DateMatch]:
+    """Lower confidence where a meaning-changing word next to a match went unread.
+
+    The rules cover the combinations people actually write, but not every one. When a
+    qualifier is left over the honest answer is "I read part of this", not a confident
+    range -- so the match survives with reduced confidence and, if the caller asked for
+    diagnostics, an explanation naming the words that were dropped.
+    """
+    if not matches:
+        return matches
+    spans = [m.span for m in matches]
+    out: list[DateMatch] = []
+    for idx, m in enumerate(matches):
+        lo, hi = m.span
+        after = norm.original[hi : hi + 24]
+        prev_end = spans[idx - 1][1] if idx else 0
+        before = norm.original[max(prev_end, lo - 24) : lo]
+        dropped = _QUALIFIER_AFTER.match(after) or _QUALIFIER_BEFORE.search(before)
+        if dropped is None and norm.original[hi - 4 : hi].isdigit():
+            # "Q3 2024-25": the second year of a split year, left behind.
+            dropped = _SPLIT_YEAR_TAIL.match(after)
+        if dropped is None and _NTH_LEAD.match(norm.original[lo:hi]):
+            dropped = _NTH_TAIL.match(after)
+        if dropped is None and _ENDS_IN_WEEKDAY.search(norm.original[lo:hi]):
+            dropped = _WEEKDAY_THEN_WEEK.match(after) or _WEEKS_ON.search(before)
+        if dropped is None:
+            # "the quarter of <something not read as a month>": a bigger period that holds
+            # the date. "the month of March" is March, so only a coarser unit counts.
+            tail = before.rstrip().lower()
+            unit = _UNIT_OF.search(before) if tail.endswith(("of", "the", "ing")) else None
+            if unit is not None and grain_rank(Grain[unit.group(1).upper()]) > grain_rank(
+                m.range.grain
+            ):
+                dropped = unit
+        if dropped is None:
+            out.append(m)
+            continue
+        if diags is not None:
+            diags.append(
+                Diagnostic(
+                    norm.original[lo:hi],
+                    m.span,
+                    "partial",
+                    f"read {norm.original[lo:hi]!r} but not {dropped.group(0).strip()!r}, "
+                    "which changes the period",
+                )
+            )
+        out.append(replace(m, confidence=min(m.confidence, 0.5)))
+    return out
+
+
+def _emit(
+    r: DateRange,
+    start: int,
+    end: int,
+    norm: Normalized,
+    confidence: float,
+    endpoints: tuple[DateRange, DateRange] | None = None,
+) -> DateMatch:
+    lo, hi = norm.to_original(start, end)
+    return DateMatch(
+        range=r, text=norm.original[lo:hi], span=(lo, hi), confidence=confidence,
+        endpoints=endpoints,
+    )
+
+
+def _day_span_ends(spec: Spec, r: DateRange) -> tuple[DateRange, DateRange] | None:
+    """The first and last day of "1-15 March", read as one fragment rather than two."""
+    if spec.day_span is None or spec.mod is not None or r.start is None or r.end is None:
+        return None
+    last = r.end - timedelta(days=1)
+    return (
+        DateRange(r.start, r.start + timedelta(days=1), Grain.DAY, r.basis),
+        DateRange(last, r.end, Grain.DAY, r.basis),
+    )
+
+
+def _usable(r: DateRange) -> bool:
+    """Whether a resolved range is worth handing back.
+
+    A zero-width range is not an answer. ``clamp`` may legitimately produce one, but we
+    must never invent one: it reads as a valid result and quietly matches no rows.
+    """
+    return not r.is_empty
+
+
+def _single(
+    raw: _Raw,
+    day: date,
+    cfg: WranglerConfig,
+    body: str,
+    norm: Normalized,
+    diags: list[Diagnostic] | None,
+    floor: int = 0,
+) -> DateMatch | None:
+    raw = _apply_modifier(raw, body, floor)
+    try:
+        r = resolve(raw.spec, day, cfg)
+    except UnresolvableSpec as exc:
+        if diags is not None:
+            diags.append(
+                Diagnostic(body[raw.start : raw.end], (raw.start, raw.end), raw.rule, str(exc))
+            )
+        return None
+    if not _usable(r):
+        if diags is not None:
+            diags.append(
+                Diagnostic(
+                    body[raw.start : raw.end], (raw.start, raw.end), raw.rule,
+                    "resolved to an empty period",
+                )
+            )
+        return None
+    confidence = raw.spec.confidence
+    if _year_guessed(raw.spec, day, cfg):
+        confidence = min(confidence, YEAR_GUESSED)
+    doubt = _weekday_clash(raw.spec, r) or _shift_doubt(raw, r) or _part_of_day(raw, body)
+    if doubt is not None:
+        confidence = min(confidence, 0.5)
+        if diags is not None:
+            span = (raw.start, raw.end)
+            diags.append(Diagnostic(body[raw.start : raw.end], span, raw.rule, doubt))
+    return _emit(r, raw.start, raw.end, norm, confidence, _day_span_ends(raw.spec, r))
+
+
+#: The confidence of a period whose year was not written, and was taken from today:
+#: "September", "Q1", "15 March". The period is certain; the year is a guess.
+YEAR_GUESSED = 0.7
+
+
+def _year_guessed(spec: Spec, day: date, cfg: WranglerConfig) -> bool:
+    """Whether resolving ``spec`` takes its year from today because none was written.
+
+    "last March" and "Q1 last year" say which year, relative to today; "Q3 to date" says it
+    is the current one. "September" does not say at all.
+    """
+    return (
+        spec.year is None
+        and spec.year_offset is None
+        and not spec.through_today
+        and default_year_for(spec, day, cfg) is not None
+    )
+
+
+def _weekday_clash(spec: Spec, r: DateRange) -> str | None:
+    """"Monday, 15 March 2024" -- when the weekday written is not the date's."""
+    if spec.weekday is None or r.start is None or r.days != 1:
+        return None
+    actual = r.start.weekday()
+    if actual == spec.weekday:
+        return None
+    return (
+        f"{r.start:%d %B %Y} is a {WEEKDAY_DISPLAY[actual]}, not a "
+        f"{WEEKDAY_DISPLAY[spec.weekday]}, so one of the two is wrong"
+    )
+
+
+def _shift_doubt(raw: _Raw, r: DateRange) -> str | None:
+    """A count from a date that may not mean what it is read as."""
+    if raw.spec.shift is None:
+        return None
+    unit = raw.spec.shift[1]
+    if raw.rule == "shift_the" and grain_rank(unit) > grain_rank(r.grain):
+        # "the week before 15 March": the 8th, or the whole week before it?
+        return (
+            f"read as the {r.grain.value} a {unit.value} away; it may mean the whole "
+            f"{unit.value} before or after instead"
+        )
+    if raw.rule == "shift" and grain_rank(unit) < grain_rank(r.grain):
+        return f"moved a {r.grain.value} by {unit.value}s, which does not land on whole ones"
+    return None
+
+
+def _part_of_day(raw: _Raw, body: str) -> str | None:
+    text = body[raw.start : raw.end]
+    if raw.rule == "within_of":
+        return (
+            f"read {text!r} as the date alone: the window may run either side of it, or "
+            "only after it"
+        )
+    if raw.rule != "part_of_day":
+        return None
+    return f"read {text!r} as today: date-wrangler answers in whole days"
+
+
+def _merge(
+    chain: list[_Raw],
+    day: date,
+    cfg: WranglerConfig,
+    body: str,
+    norm: Normalized,
+    diags: list[Diagnostic] | None,
+    floor: int = 0,
+) -> DateMatch | None:
+    """Resolve a span of joined periods as one range: "Q1 to Q3", "from March to June",
+    "between March and June". It runs from the start of the first to the end of the last,
+    wrapping a year if they invert.
+
+    A list -- "Q1 and Q3" -- never gets here: "and" without "between" links its periods
+    as a list, and each comes back on its own (see :func:`_link_kinds`).
+    """
+    a, b = chain[0], chain[-1]
+    start = a.start
+    window = max(floor, a.start - 12)
+    lead = _RANGE_LEAD.search(body[window : a.start])
+    if lead:
+        start = window + lead.start()
+
+    sa, sb = _unify(a.spec, b.spec)
+    try:
+        ra, rb = resolve(sa, day, cfg), resolve(sb, day, cfg)
+    except UnresolvableSpec as exc:
+        if diags is not None:
+            diags.append(Diagnostic(body[a.start : b.end], (a.start, b.end), "range", str(exc)))
+        return None
+
+    # The far end must finish strictly after the near end begins. Testing only for
+    # "ends before it starts" misses adjacency: in "Q2 to Q1" the end of Q1 is exactly
+    # the start of Q2, giving an empty range that quietly matches no rows.
+    if ra.start is not None and rb.end is not None and rb.end <= ra.start:
+        # Which end to shift depends on which one the writer pinned. "Q4 2024 to Q1"
+        # means the Q1 after it; "from H2 to H1 2025" means the H2 before it. Only an
+        # inferred year may move, so "Mar 2024 to Jan 2024" stays rejected.
+        #
+        # The year comes from the unified spec: default_year_for() returns None once
+        # _unify has supplied one, and a fiscal label cannot be read off the dates.
+        #
+        # An end counted from today -- "last month", "today", "Friday" -- has no year to
+        # move, so the start moves instead: "15 March to last month" began last March.
+        # REGRESSION: such an end stopped the search, which mattered once a month with no
+        # year took the fiscal year in progress, and so could fall after last month.
+        b_year = None
+        if not b.spec.has_explicit_year:
+            b_year = sb.year if sb.year is not None else default_year_for(sb, day, cfg)
+        if b_year is not None:
+            try:
+                retried = resolve(sb.with_(year=b_year + 1), day, cfg)
+            except UnresolvableSpec:
+                retried = None
+            if retried is not None and retried.end is not None and retried.end > ra.start:
+                rb = retried
+        elif not a.spec.has_explicit_year:
+            base = sa.year if sa.year is not None else default_year_for(sa, day, cfg)
+            far_end = rb.end
+            if base is not None and far_end is not None:
+                try:
+                    retried = resolve(sa.with_(year=base - 1), day, cfg)
+                except UnresolvableSpec:
+                    retried = None
+                if retried is not None and retried.start is not None and far_end > retried.start:
+                    ra = retried
+        if ra.start is not None and rb.end is not None and rb.end <= ra.start:
+            if diags is not None:
+                diags.append(
+                    Diagnostic(
+                        body[a.start : b.end],
+                        (a.start, b.end),
+                        "range",
+                        "range does not end after it starts",
+                    )
+                )
+            return None
+
+    # "1Q to yesterday to 2000": a middle that falls outside the two ends does not run
+    # forward, so the chain is not one span. REGRESSION: the middle was never looked at,
+    # and the span ran from Q1 to 2000 over a "yesterday" that came before both.
+    for mid in chain[1:-1]:
+        try:
+            rm = resolve(_unify(mid.spec, sb)[0], day, cfg)
+        except UnresolvableSpec:
+            rm = None
+        if rm is None or (
+            ra.start is not None
+            and rb.end is not None
+            and (
+                (rm.start is not None and rm.start < ra.start)
+                or (rm.end is not None and rm.end > rb.end)
+            )
+        ):
+            if diags is not None:
+                diags.append(
+                    Diagnostic(
+                        body[a.start : b.end], (a.start, b.end), "range",
+                        "range does not run forward through its middle",
+                    )
+                )
+            return None
+
+    grain = ra.grain if ra.grain == rb.grain else max(ra.grain, rb.grain, key=_grain_rank)
+    # "weeks 3-5 of FY25" runs from one counted week to another, so it is counted too.
+    counted = ra.counted_in_period and rb.counted_in_period
+    merged = DateRange(ra.start, rb.end, grain, ra.basis, counted_in_period=counted)
+    if not _usable(merged):
+        if diags is not None:
+            diags.append(
+                Diagnostic(
+                    body[a.start : b.end], (a.start, b.end), "range",
+                    "resolved to an empty period",
+                )
+            )
+        return None
+
+    confidence = min(a.spec.confidence, b.spec.confidence)
+    # A relative end fixes the other's year: "Q1 to last month" is this year's Q1.
+    if (_year_guessed(sa, day, cfg) and not sb.is_relative) or (
+        _year_guessed(sb, day, cfg) and not sa.is_relative
+    ):
+        confidence = min(confidence, YEAR_GUESSED)
+    clash = _weekday_clash(sa, ra) or _weekday_clash(sb, rb)
+    if clash is not None:
+        confidence = min(confidence, 0.5)
+        if diags is not None:
+            diags.append(Diagnostic(body[a.start : b.end], (a.start, b.end), "range", clash))
+    # "from the start of A to the end of B" is a sensible thing to ask even when B lies
+    # inside A -- "Q1 to 15 March" stops partway through Q1. It stops being sensible when
+    # B begins no later than A does: "Q1 to January" is just January, and A has said
+    # nothing at all. Keep the literal range, but do not vouch for it.
+    if (
+        ra.start is not None
+        and ra.end is not None
+        and rb.start is not None
+        and rb.end is not None
+        and rb.start <= ra.start
+        and rb.end < ra.end
+    ):
+        confidence = min(confidence, 0.5)
+        if diags is not None:
+            diags.append(
+                Diagnostic(
+                    body[start : b.end],
+                    (start, b.end),
+                    "range",
+                    f"read {body[start : b.end]!r} as {merged}, but it ends inside the "
+                    "period it starts with, so the first period adds nothing",
+                )
+            )
+    return _emit(merged, start, b.end, norm, confidence, (ra, rb))
+
+
+#: Coarsest grain wins when a range joins two resolutions. The ordering itself lives beside
+#: the enum in :mod:`.types`, so joining and intersecting cannot drift apart.
+_grain_rank = grain_rank

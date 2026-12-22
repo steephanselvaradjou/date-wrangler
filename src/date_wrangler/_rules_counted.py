@@ -1,0 +1,604 @@
+"""Rules that read a period picked out of another: the nth weekday of a month, a period's
+first or last day, week numbers, "the 3rd week of January", "weeks 3-5 of FY25", and
+business days.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING
+
+from ._rule_parts import (
+    _AGO_FUTURE,
+    _AGO_WORDS,
+    _BASIS_WORD,
+    _CY_WORD,
+    _DIRWORD,
+    _FY_WORD,
+    _FY_YEAR,
+    _MONTH,
+    _NUM,
+    _SEP,
+    _TAX_YEAR,
+    _UNIT,
+    _WEEKDAY_ALT,
+    _YEAR_SUFFIX,
+    _direction_of,
+    _relative_year_of_suffix,
+    _year_from_suffix,
+    parse_year_token,
+)
+from ._rules_periods import _NTH, _NTH_OF, _target_spec
+from .config import WranglerConfig
+from .spec import Kind, Spec
+from .types import Basis, Grain
+from .vocab import (
+    WEEKDAYS,
+    ordinal_to_int,
+    word_to_int,
+)
+
+if TYPE_CHECKING:
+    from ._rule_parts import Parts
+
+
+def _nth_index(word: str) -> int | None:
+    """An ordinal as a signed index. "last" and "final" count back from the end."""
+    if word.lower() in ("last", "final"):
+        return -1
+    return ordinal_to_int(word)
+
+
+def _nth_target(tail: str, cfg: WranglerConfig) -> Spec | None:
+    """The period an nth-of phrase indexes into. The article is ours, not the period's."""
+    return _target_spec(re.sub(r"^\s*the\s+", "", tail, flags=re.IGNORECASE), cfg)
+
+
+def _p_nth_weekday(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"third Thursday of November", "last Friday of the month".
+
+    Before this the weekday and the period were separate matches and the period won, so
+    "first Monday of March" answered with all 31 days of March -- confidently, since
+    nothing was left over for the safety net to notice. "last Friday of the month" was
+    worse: the weekday rule read it as the last Friday *before today* and dropped the
+    month, giving a date three weeks out.
+    """
+    m = re.match(
+        rf"\s*(?:the\s+)?({_NTH})\s+({_WEEKDAY_ALT})s?\.?{_NTH_OF}(.+)$", text, re.IGNORECASE
+    )
+    if not m:
+        return None
+    index = _nth_index(m.group(1))
+    # A month holds at most five of any weekday, and a year fifty-three; beyond five this
+    # is not a date phrase.
+    if index is None or index == 0 or index > 5:
+        return None
+    target = _nth_target(m.group(3), cfg)
+    if target is None:
+        return None
+    return target.with_(nth_weekday=(index, WEEKDAYS[m.group(2).lower()]))
+
+
+def _p_edge_day(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"the last day of the month", "first day of next quarter".
+
+    "last day" on its own was read as "last 1 day" -- yesterday -- and the period it
+    belonged to was discarded, so the answer was not a rounding of the right date but a
+    different one entirely.
+    """
+    m = re.match(
+        rf"\s*(?:the\s+)?(first|1st|last|final)\s+({_EDGE_BIZ})?(?:day|date){_NTH_OF}(.+)$",
+        text,
+        re.IGNORECASE,
+    )
+    if not m:
+        return None
+    target = _nth_target(m.group(3), cfg)
+    if target is None:
+        return None
+    # "the last business day of the month" is the close date, and the calendar last day is
+    # wrong for it whenever that lands on a weekend.
+    return target.with_(
+        day_of_period=1 if m.group(1).lower() in ("first", "1st") else -1,
+        pick_business_day=m.group(2) is not None,
+    )
+
+
+#: What people write in front of a week number. "cw"/"kw" are the German and Scandinavian
+#: abbreviations, which turn up in any supply chain that touches Europe.
+_WEEK_WORD = r"(?:calendar\s+week|cal\s+week|week|wk|cw|kw)"
+#: The words that say a week is a calendar -- ISO -- week, whatever year follows: "KW3
+#: FY25" is ISO week 3 of 2025, never the fiscal year's third. REGRESSION: it was.
+_CALENDAR_WEEK = r"(?:calendar\s+week|cal\s+week|cw|kw)"
+#: "week 42, 2026" is how a spreadsheet heading reads; the comma is not the
+#: period's, so it is allowed here and stripped before the year is read. A tight dash or
+#: slash joins the year as it does a quarter's: REGRESSION -- "W11-2024" and "week 11-2024"
+#: ran from the week to the end of 2024.
+_WEEK_YEAR_SUFFIX = rf"(?:[-/](?:19|20)\d{{2}}(?!\d)|(?:\s*,)?{_YEAR_SUFFIX})"
+#: "week 11", "week #11", "week no. 11", "week number 11". REGRESSION: "week number 11 of
+#: 2024" was the 11th of January.
+_WEEK_NO = r"\s*(?:\.\s*)?(?:(?:#|no\.?|num(?:ber)?\.?)\s*)?"
+#: "2024-W11", and the year in front of a week written out: "2024wk11", "2024 week 11".
+#: REGRESSION: "2024 week 11" was week 11 of this year, and "2024-wk11" ran from the
+#: start of 2024 to the week.
+_YEAR_WEEK = r"((?:19|20)\d{2})\s*(?:-\s*)?(?:w|wk|week)\s*(\d{1,2})\b"
+
+
+def _p_iso_week_compact(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"2026-W42", "2026W42" -- the ISO 8601 form, which carries its own year."""
+    m = re.match(rf"\s*{_YEAR_WEEK}", text, re.IGNORECASE)
+    if not m:
+        return None
+    week = int(m.group(2))
+    if not 1 <= week <= 53:
+        return None
+    return Spec(Kind.ISO_WEEK, year=int(m.group(1)), index=week)
+
+
+def _p_week_number(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"week 42", "wk 42", "CW42", "week 42 2026" -- and "week 3 FY25", a fiscal week.
+
+    A week number is an ISO week, whatever year_basis says, unless the year after it is a
+    fiscal one: then it is that year's third week, as "the third week of FY25" is. Weeks
+    counted "of" or "in" something -- "week 3 of FY25", "week 3 of January" -- are the
+    counted rule's, which comes first.
+    """
+    m = re.match(rf"\s*({_WEEK_WORD}){_WEEK_NO}(\d{{1,2}})\b(.*)$", text, re.IGNORECASE)
+    if not m:
+        return None
+    week, tail = int(m.group(2)), m.group(3)
+    if not 1 <= week <= 53:
+        return None
+    if _SAYS_FISCAL.search(tail) and not _says_calendar_week(m.group(1)):
+        target = _fiscal_year_of_tail(tail, cfg)
+        return None if target is None else target.with_(sub_period=(week, 1, Grain.WEEK))
+    return _iso_week_of(tail, cfg).with_(index=week)
+
+
+def _says_calendar_week(word: str) -> bool:
+    return re.fullmatch(_CALENDAR_WEEK, word.strip(), re.IGNORECASE) is not None
+
+
+def _iso_week_of(tail: str, cfg: WranglerConfig) -> Spec:
+    """An ISO week in the year the words after its number name -- written, "week 3 2025";
+    named from this one, "week 3 of next year"; or neither, this year -- with no number yet.
+    REGRESSION: "week 3 of next year" and "week 3 last year" were this year's week 3."""
+    year, _ = _year_from_suffix(tail.lstrip(" ,-/"), cfg)
+    offset = None
+    if year is None:
+        rel = _relative_year_of_suffix(tail)
+        offset = None if rel is None else rel[0]
+    return Spec(Kind.ISO_WEEK, year=year, year_offset=offset)
+
+
+#: A fiscal year said outright: "fiscal", "financial", "FY", "F.Y.", "tax year".
+_SAYS_FISCAL = re.compile(
+    rf"\b(?:fiscal|financial)\b|\bf\.?y\.?(?![a-z])|\b{_TAX_YEAR}\b", re.IGNORECASE
+)
+#: The words that make a numbered week or month the fiscal year's: "fiscal week 3", "FY
+#: week 3", "tax week 3" -- a tax year's week, as payroll counts them.
+_FISCAL_LEAD = r"(?:fiscal|financial|tax|f\.?y\.?)"
+#: "fiscal week", "FY week", "financial wk", "tax week": a week counted in a fiscal year.
+_FISCAL_WEEK_WORD = rf"{_FISCAL_LEAD}[\s-]*(?:week|wk)"
+
+
+def _is_year(spec: Spec) -> bool:
+    return spec.kind is Kind.ABS_YEAR or spec.unit is Grain.YEAR
+
+
+def _fiscal_year_of_tail(tail: str, cfg: WranglerConfig) -> Spec | None:
+    """The fiscal year a numbered week or month is counted in, from the words after it.
+
+    "FY25" and, after "fiscal week", a plain "2025" are that fiscal year; "the fiscal
+    year", "FY" and "last FY" the one in progress and the one before it; nothing at all
+    the one in progress, its year unwritten -- so a guess, as "week 3" is. A calendar year
+    is no fiscal year to count in, and gives None, as anything not a year does.
+
+    Read off the words, not through year_basis: after "fiscal week" they have said which
+    kind of year already.
+    """
+    rest = re.sub(r"^[\s,/-]*(?:(?:of|in)\s+)?", "", tail, flags=re.IGNORECASE).strip()
+    if not rest:
+        return Spec(Kind.ABS_YEAR, basis=Basis.FISCAL)
+    if re.search(r"\b(?:calendar|c\.?y\.?)(?![a-z])", rest, re.IGNORECASE):
+        return None
+    target = _nth_target(rest, cfg)
+    if target is None or not _is_year(target):
+        return None
+    return target.with_(basis=Basis.FISCAL)
+
+
+#: Between the two numbers of a run of weeks: "week 11-12", "weeks 11 to 12".
+_WEEK_JOIN = r"\s*(?:-|to|through|thru|till|until)\s*"
+#: Between numbers listed: "3, 4 and 5", "3 & 5".
+_LIST_JOIN = r"\s*(?:,\s*(?:and\s+|&\s*)?|and\s+|&\s*)"
+#: Between the two ends of a run: "3-5", "3 to 5".
+_SPAN_WORDS = re.compile(r"-|\b(?:to|through|thru|till|until)\b", re.IGNORECASE)
+
+
+def _said(unit: str) -> str:
+    """The unit said again before a later number, with a fiscal word or without: "week 5",
+    "weeks 5", "fiscal week 5" -- "week 3 to fiscal week 5" is one run of fiscal weeks, as
+    "fiscal week 3 to week 5" is. REGRESSION: it joined an ISO week to a fiscal one."""
+    return rf"(?:{_FISCAL_LEAD}[\s-]*)?{unit}s?{_WEEK_NO}"
+
+
+def _run(unit: str) -> str:
+    """The numbers after a unit word: "3", "s 3-5", " 3 to week 5", "s 3, 4 and 5", " 3
+    and week 5". A list needs the unit plural or said again -- "week 3 and 5 people" is
+    one week -- and a run joins two."""
+    one = rf"{_WEEK_NO}\d{{1,2}}\b"
+    said = _said(unit)
+    span = rf"{_WEEK_JOIN}(?:{said})?\d{{1,2}}\b"
+    return (
+        rf"(?:s{one}(?:{span}|(?:{_LIST_JOIN}(?:{said})?\d{{1,2}}\b)+)?"
+        rf"|{one}(?:{span}|(?:{_LIST_JOIN}{said}\d{{1,2}}\b)+)?)"
+    )
+
+
+_WEEK_RUN = _run(r"(?:week|wk)")
+_MONTH_RUN = _run(r"(?:month|mth)")
+#: The numbers a fiscal year holds: weeks 1 to 53, months 1 to 12.
+_WEEK_NUMBER = r"(?:0?[1-9]|[1-4]\d|5[0-3])"
+_MONTH_NUMBER = r"(?:0?[1-9]|1[0-2])"
+
+
+def _whole_run(unit: str, number: str) -> str:
+    """The same numbers, where nothing may follow them: never a shorter run than is there.
+    Taken one number short, "FY25 weeks 3-5 of Q2" was week 3 of FY25 to the 5th day of Q2,
+    and "FY25 weeks 3 and 5 of Q2" week 3 and that day.
+
+    And only numbers a year holds: past them the fiscal year is read alone, as "FY24 M13"
+    is. REGRESSION: "FY24 month 13", an ERP's adjustment period, and "FY24 week 0" lost
+    FY24 to a refusal."""
+    one = rf"{_WEEK_NO}{number}\b"
+    said = _said(unit)
+    span, any_span = rf"{_WEEK_JOIN}(?:{said})?{number}\b", rf"{_WEEK_JOIN}(?:{said})?\d"
+    bare, any_bare = rf"{_LIST_JOIN}(?:{said})?{number}\b", rf"{_LIST_JOIN}(?:{said})?\d"
+    again, any_again = rf"{_LIST_JOIN}{said}{number}\b", rf"{_LIST_JOIN}{said}\d"
+    return (
+        rf"(?:s{one}(?:{span}|(?:{bare})+)?(?!{any_span}|{any_bare})"
+        rf"|{one}(?:{span}|(?:{again})+)?(?!{any_span}|{any_again}))"
+    )
+
+
+#: Numbered weeks or months straight after a fiscal year -- "FY25 week 3", "FY24 months
+#: 3-5" -- and counted in nothing else: "FY24 week 3 of Q2" is Q2's week, not FY24's.
+_FY_WEEKS = (
+    rf"\s*(?:(?:fiscal|financial|tax)\s+)?(?:week|wk)"
+    rf"{_whole_run('(?:week|wk)', _WEEK_NUMBER)}(?!\s*(?:of|in)\b)"
+)
+_FY_MONTHS = (
+    rf"\s*(?:(?:fiscal|financial|tax)\s+)?(?:month|mth)"
+    rf"{_whole_run('(?:month|mth)', _MONTH_NUMBER)}(?!\s*(?:of|in)\b)"
+)
+#: A fiscal year's month by its number, as reports head a column: "FY24 M3", "FY24-M03",
+#: runs "FY24 M3-M5" and "FY24 M3 to 5", lists "FY24 M3 and M5". Only after the fiscal
+#: year and only 1 to 12: before one -- "BMW M3 FY24", "500 m3 FY24" -- or past twelve --
+#: "FY24 M25 widening" -- it is a model, a measure or a road, and the fiscal year is read
+#: alone. Nor cut short: "FY24 M3-M15" is not month 3 with "-M15" left over.
+_M_NUMBER = r"(?:0?[1-9]|1[0-2])(?!\w)"
+_M_RUN = (
+    rf"m{_M_NUMBER}(?:{_WEEK_JOIN}m?{_M_NUMBER}|(?:{_LIST_JOIN}m{_M_NUMBER})+)?"
+    rf"(?!{_WEEK_JOIN}m?\d|{_LIST_JOIN}m\d)"
+)
+#: After the fiscal year, as the month_counted rule takes it: not counted in something
+#: else, since "FY24 M3 of Q2" is not FY24's.
+_FY_M = rf"\s*(?:-\s*)?{_M_RUN}(?!\s*(?:of|in)\b)"
+#: "M3" might be a money-supply measure -- "FY24 M3 growth" -- so it is read a little below
+#: certain, as a bare "2024" is.
+_M_CONFIDENCE = 0.8
+#: What numbered weeks or months are counted in: "of FY25", "in January", "of the fiscal
+#: year", "of next quarter".
+_COUNTED_IN = r"\s+(?:of|in)\s+(?:the\s+)?"
+
+
+def _weeks_in(target: Spec) -> int:
+    """The most seven-day weeks, counted from its first day, a period can start: five in a
+    month, fourteen in a quarter, 27 in a half, 53 in a year -- the last of each cut short
+    where the period ends."""
+    if _is_year(target):
+        return 53
+    if target.kind is Kind.ABS_QUARTER or target.unit is Grain.QUARTER:
+        return 14
+    if target.kind is Kind.ABS_HALF or target.unit is Grain.HALF:
+        return 27
+    return 5
+
+
+def _count_limit(unit: Grain, target: Spec) -> tuple[int, str]:
+    """How many of ``unit`` the period holds, and what to call it in a refusal. Weeks are
+    seven days from its first day, as "the 3rd week of January" counts them."""
+    if _is_year(target):
+        holder, months = "a year", 12
+    elif target.kind is Kind.ABS_QUARTER or target.unit is Grain.QUARTER:
+        holder, months = "a quarter", 3
+    elif target.kind is Kind.ABS_HALF or target.unit is Grain.HALF:
+        holder, months = "a half", 6
+    else:
+        holder, months = "a month", 0
+    return (_weeks_in(target) if unit is Grain.WEEK else months), holder
+
+
+def _counted_in(
+    tail: str, cfg: WranglerConfig, unit: Grain, fiscal: bool
+) -> tuple[Spec | None, Spec | None] | None:
+    """What numbered weeks or months are counted in: (period, None), or (None, an ISO week
+    with no number yet) for ISO weeks; None when the words name nothing they can be counted
+    in.
+
+    "fiscal week 3 of January" and "week 3 of Q1" are the period's own weeks; "week 3 of
+    FY25" and "fiscal week 3 2025" the fiscal year's. "week 3 of 2025", with nothing fiscal
+    about it, is an ISO week -- whatever year_basis says, as week numbers always are.
+    """
+    rest = re.sub(r"^[\s,/-]*(?:(?:of|in)\s+)?", "", tail, flags=re.IGNORECASE).strip()
+    period = _nth_target(rest, cfg) if rest else None
+    # A year named by where it ends -- "the year ending March 2025" -- is no calendar year
+    # with ISO weeks: it holds its own weeks and months, as a quarter does.
+    if period is not None and (not _is_year(period) or period.kind is Kind.PERIOD_ENDING):
+        return period, None
+    if fiscal:
+        target = _fiscal_year_of_tail(tail, cfg)
+        return None if target is None else (target, None)
+    if period is None:
+        return None
+    if unit is Grain.MONTH:
+        return period, None
+    if _SAYS_FISCAL.search(rest):
+        target = _fiscal_year_of_tail(tail, cfg)
+        return None if target is None else (target, None)
+    return None, _iso_week_of(rest, cfg)
+
+
+def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | None:
+    """Weeks or months numbered into a period: "fiscal week 3", "week 3 of FY25", "FY25
+    weeks 3-5", "month 3 of FY24", "months 3-5 of FY24", "week 3 and week 5 of FY25".
+
+    Each is read exactly as "the 3rd week of FY25" or "the 3rd month of FY24" already was
+    -- a fiscal week is seven days counted from the fiscal year's first day -- and a run or
+    a list is read whole, every number in the same period. REGRESSION: "fiscal week 3" was
+    ISO week 3 of the calendar year, "week 3 of FY25" of calendar 2025, "month 3 of FY24"
+    the 3rd *day* of FY24, and "week 3 of January" ISO week 3 beside all of January.
+
+    "FY24 M3" is "month 3 of FY24" too, a little below certain: see _M_CONFIDENCE.
+    REGRESSION: it was FY24, M3 left over.
+    """
+    # A calendar week -- "CW 3", "KW3", "calendar week 3" -- is an ISO week, and is read by
+    # week_number whatever follows it.
+    word = r"(?:week|wk)" if unit is Grain.WEEK else r"(?:month|mth)"
+    m = re.match(
+        rf"\s*(?:(?P<fy>{_FY_YEAR})\s*(?:(?:fiscal|financial|tax)\s+)?{word}"
+        rf"|(?:the\s+)?(?P<fiscal>{_FISCAL_LEAD}[\s-]*)?{word})"
+        rf"(?P<run>{_WEEK_RUN if unit is Grain.WEEK else _MONTH_RUN})(?P<tail>.*)$",
+        text,
+        re.IGNORECASE,
+    )
+    #: The unit said again before a later number, where that number's date starts.
+    again_at = rf"{_said(word)}$"
+    confidence = 1.0
+    if m is None and unit is Grain.MONTH:
+        m = re.fullmatch(rf"\s*(?P<fy>{_FY_YEAR})\s*(?:-\s*)?(?P<run>{_M_RUN})\s*", text, re.I)
+        again_at, confidence = r"m$", _M_CONFIDENCE
+    if not m:
+        return None
+    fy, tail = m.groupdict().get("fy"), m.groupdict().get("tail") or ""
+    # Fiscal when a fiscal word leads, or stands at either end of a run: "week 3 to fiscal
+    # week 5" as well as "fiscal week 3 to week 5".
+    fiscal = m.groupdict().get("fiscal") is not None or re.search(
+        rf"{_FISCAL_LEAD}[\s-]*{word}", m.group("run"), re.IGNORECASE
+    ) is not None
+    base = m.start("run")
+    numbers = [
+        (int(n.group()), base + n.start(), base + n.end())
+        for n in re.finditer(r"\d{1,2}", m.group("run"))
+    ]
+    iso: Spec | None = None
+    if fy:
+        year, basis = parse_year_token(fy, cfg)
+        if year is None:
+            return None
+        period: Spec | None = Spec(Kind.ABS_YEAR, year=year, basis=basis or Basis.FISCAL)
+    else:
+        counted = _counted_in(tail, cfg, unit, fiscal)
+        if counted is None:
+            if fiscal and re.search(
+                r"\b(?:calendar|c\.?y\.?)(?![a-z])", tail, re.IGNORECASE
+            ):
+                raise ValueError(
+                    f"a fiscal {unit.value} is counted in a fiscal year, not a calendar one"
+                )
+            return None
+        period, iso = counted
+    # A run has two ends, the first before the last.
+    is_run = len(numbers) > 1 and _SPAN_WORDS.search(text[numbers[0][2] : numbers[1][1]])
+    if is_run and len(numbers) != 2:
+        return None
+    if is_run and numbers[0][0] >= numbers[1][0]:
+        raise ValueError(
+            f"a run of {unit.value}s goes from the earlier to the later, and "
+            f"{numbers[0][0]} is not before {numbers[1][0]}"
+        )
+    specs = []
+    for n, _, _ in numbers:
+        if period is None:
+            if iso is None or not 1 <= n <= 53:
+                return None
+            specs.append(iso.with_(index=n))
+            continue
+        limit, holder = _count_limit(unit, period)
+        if not 1 <= n <= limit:
+            if unit is Grain.MONTH and holder == "a year":
+                raise ValueError(f"a year has twelve months, and no month {n}")
+            raise ValueError(f"{holder} has no {unit.value} {n} in it")
+        specs.append(period.with_(sub_period=(n, 1, unit), confidence=confidence))
+    if len(specs) == 1:
+        return specs[0]
+    # Each its own date, joined as "weeks 11-12" or "Q1 and Q3" are: the first from the
+    # start of the words, the last to their end, the rest the number alone -- with its
+    # unit when that is said again, so that only "to" or "and" lies between: "month 3 to
+    # month 5" joins as "month 3" to "month 5 of FY24".
+    starts = [0]
+    for _, lo, _ in numbers[1:]:
+        again = re.search(again_at, text[:lo], re.IGNORECASE)
+        starts.append(again.start() if again else lo)
+    last = len(specs) - 1
+    end = len(text.rstrip())
+    return [
+        (spec, start, end if i == last else hi)
+        for i, (spec, start, (_, _, hi)) in enumerate(zip(specs, starts, numbers, strict=True))
+    ]
+
+
+def _p_week_counted(text: str, cfg: WranglerConfig) -> Spec | Parts | None:
+    return _p_counted(text, cfg, Grain.WEEK)
+
+
+def _p_month_counted(text: str, cfg: WranglerConfig) -> Spec | Parts | None:
+    return _p_counted(text, cfg, Grain.MONTH)
+
+
+def _p_week_span(text: str, cfg: WranglerConfig) -> Parts | None:
+    """"week 11-12", "weeks 11 to 12 2024": both ends, each its own, joined as a span.
+
+    REGRESSION: "week 11-12" was week 11 alone, and "weeks 11-12" nothing.
+    """
+    m = re.match(
+        rf"\s*({_WEEK_WORD})s?{_WEEK_NO}(\d{{1,2}}){_WEEK_JOIN}(\d{{1,2}})\b(.*)$",
+        text,
+        re.IGNORECASE,
+    )
+    if not m:
+        return None
+    first, last = int(m.group(2)), int(m.group(3))
+    if not 1 <= first < last <= 53:
+        return None
+    if _SAYS_FISCAL.search(m.group(4)) and not _says_calendar_week(m.group(1)):
+        # "weeks 3-5 of FY25": fiscal weeks, as "week 3 of FY25" is one.
+        target = _fiscal_year_of_tail(m.group(4), cfg)
+        if target is None:
+            return None
+        return [
+            (target.with_(sub_period=(first, 1, Grain.WEEK)), 0, m.end(2)),
+            (target.with_(sub_period=(last, 1, Grain.WEEK)), m.start(3), len(text.rstrip())),
+        ]
+    iso = _iso_week_of(m.group(4), cfg)
+    return [
+        (iso.with_(index=first), 0, m.end(2)),
+        (iso.with_(index=last), m.start(3), len(text.rstrip())),
+    ]
+
+
+def _p_week_bare(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"W42" with nothing to say it is a week.
+
+    Weak on purpose: an uppercase W and two digits is just as likely to be a part number,
+    a room or a bus route, so in balanced mode this needs a cue the way a bare month does.
+    """
+    # The scanner lowers ASCII text before matching, so the pattern cannot test case --
+    # the fragment handed here keeps the original, which is where the check belongs.
+    # Same arrangement as the bare COB acronym.
+    if not text.lstrip().startswith("W"):
+        return None
+    m = re.match(r"\s*W\s*(\d{1,2})\b(.*)$", text)
+    if not m:
+        return None
+    week = int(m.group(1))
+    if not 1 <= week <= 53:
+        return None
+    return _iso_week_of(m.group(2), cfg).with_(index=week)
+
+
+#: "business day", "working days", "trading day". Weekend and holidays come from config.
+_BIZ_WORD = r"(?:business|working|trading|work|biz)"
+#: "business days", "working days", "biz days", "business-days", "workdays", "bus. days".
+_BIZ = rf"(?:{_BIZ_WORD}[\s-]+days?|workdays?|bus\.\s*days?)"
+#: The business-day words before "day" in "the last business day of": "business day",
+#: "working day", "workday", "biz day", "bus. day".
+_EDGE_BIZ = rf"(?:{_BIZ_WORD}|bus\.)[\s-]*"
+
+
+def _p_business_relative(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"last 10 business days", "next business day"."""
+    m = re.match(rf"\s*({_DIRWORD})\s+(?:({_NUM})\s+)?{_BIZ}\b", text, re.IGNORECASE)
+    if not m:
+        return None
+    count = word_to_int(m.group(2)) if m.group(2) else 1
+    if count is None:
+        return None
+    return Spec(
+        Kind.RELATIVE, count=count, unit=Grain.DAY,
+        direction=_direction_of(m.group(1)), business=True,
+    )
+
+
+def _p_business_ago(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"5 business days ago", "3 working days from now", "in 2 business days"."""
+    m = re.match(rf"\s*in\s+({_NUM})\s+{_BIZ}\b", text, re.IGNORECASE)
+    if m:
+        count, direction = word_to_int(m.group(1)), 1
+    else:
+        m = re.match(
+            rf"\s*({_NUM})\s+{_BIZ}\s+(from\s+(?:now|today)|{_AGO_WORDS})\b",
+            text, re.IGNORECASE,
+        )
+        if not m:
+            return None
+        tail = m.group(2).lower()
+        direction = 1 if tail.startswith("from") or tail in _AGO_FUTURE else -1
+        count = word_to_int(m.group(1))
+    if count is None:
+        return None
+    return Spec(Kind.AGO, count=count, unit=Grain.DAY, direction=direction, business=True)
+
+
+#: Units finer than a day, and how many of them: "last 3 hours", "half an hour ago".
+_SUB_DAY = r"(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)"
+_SUB_DAY_COUNT = rf"(?:{_NUM}|an?|half\s+an?|a\s+few|few|several|(?:a\s+)?couple\s+of)"
+#: What makes a number a quantity, not a year, when it follows: "12 months", "90 days", "24
+#: hours", "15 percent", "15%".
+_QUANTITY = (
+    rf"\s*(?:%|(?:{_UNIT}|{_SUB_DAY}|percent|per\s*cent|pct|bps|basis\s+points?|times)\b)"
+)
+#: The direction a period's edge is named from: "last FYE", "next quarter end", "this month
+#: end".
+_EDGE_DIR = rf"(?:(?:the\s+)?(?:{_DIRWORD}|this|current)\s+)?"
+#: A year's end after the year: "2024 year end", "2024 fiscal year close", "FY24 FYE".
+_YEAR_END_AFTER = (
+    rf"\s+(?:(?:(?:{_BASIS_WORD}\s+)?year|{_FY_WORD}|{_CY_WORD})[\s-]+(?:end(?:ing|ed)?|close)"
+    rf"|f\.?y\.?e)\b"
+)
+#: Not straight after a basis word, whose own form reads the unit: "fiscal year end 6/30"
+#: is not the calendar year's end with "fiscal" dropped. REGRESSION: it was.
+_NO_BASIS_BEFORE = "".join(
+    rf"(?<!{word}{sep})" for word in ("fiscal", "financial", "calendar", "tax") for sep in " -"
+)
+
+
+def _p_sub_day(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"last 3 hours", "in 30 minutes", "2 hours ago" -- read only to say why not.
+
+    The library answers in whole days, so a period of hours is not resolved. It used to
+    vanish without a word, which looks exactly like text that holds no date; reading it
+    to decline gives the caller the reason instead.
+    """
+    raise ValueError(
+        "shorter than a day: date-wrangler answers in whole days, not hours, minutes or "
+        "seconds, so this is not resolved"
+    )
+
+
+#: A single day in the forms people write after "the week of".
+_ONE_DAY = (
+    r"(?:\d{4}-\d{1,2}-\d{1,2}"
+    r"|\d{1,2}[/.]\d{1,2}[/.]\d{2,4}"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}(?:,?\s+\d{{4}})?"
+    rf"|{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?(?!\d)(?:,?\s*\d{{4}})?"
+    r"|\d{1,2}(?:st|nd|rd|th)(?!\s*\w))"  # "the week of the 5th": a day of this month
+)
+_ONE_MONTH = rf"{_MONTH}(?:\s+(?:of\s+)?(?:{_FY_WORD}{_SEP}'?\d{{2,4}}|\d{{4}}))?"
+_WITHIN_HEAD = re.compile(
+    r"\s*(?:the\s+)?(?:(?P<unit>week|wk|month|mth|quarter|half|year)\s+of"
+    r"|(?P<from>(?:week|wk)\s+(?:commencing|beginning|starting)|w/c|w\.c\.?|wc))\s+(?:the\s+)?"
+    rf"(?:{_WEEKDAY_ALT},?\s+)?",  # "week commencing Monday 5 October"
+    re.IGNORECASE,
+)

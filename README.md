@@ -1,6 +1,7 @@
 # date-wrangler
 
 [![CI](https://github.com/steephanselvaradjou/date-wrangler/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/steephanselvaradjou/date-wrangler/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/steephanselvaradjou/date-wrangler/branch/main/graph/badge.svg)](https://codecov.io/gh/steephanselvaradjou/date-wrangler)
 [![PyPI](https://img.shields.io/pypi/v/date-wrangler)](https://pypi.org/project/date-wrangler/)
 [![Python](https://img.shields.io/pypi/pyversions/date-wrangler)](https://pypi.org/project/date-wrangler/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/steephanselvaradjou/date-wrangler/blob/main/LICENSE)
