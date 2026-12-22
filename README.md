@@ -20,7 +20,7 @@ straight to a query.
 > **Status: stable.** The public API follows semantic versioning: a change that breaks
 > existing callers comes only with a new major version. What changed in each release is in
 > the [changelog](https://github.com/steephanselvaradjou/date-wrangler/blob/main/CHANGELOG.md).
-> See [What counts as a breaking change](#what-counts-as-a-breaking-change) for what that
+> See [What counts as a breaking change](https://github.com/steephanselvaradjou/date-wrangler#what-counts-as-a-breaking-change) for what that
 > means for the answers themselves.
 
 ## Why another date library
@@ -49,7 +49,7 @@ pip install date-wrangler
 
 Python 3.10+. No runtime dependencies, except `tzdata` on Windows — which ships no system
 timezone database, so the standard library needs it for the optional `tz=` argument.
-`pip install "date-wrangler[mcp]"` adds the [MCP server](#an-mcp-server) for AI agents.
+`pip install "date-wrangler[mcp]"` adds the [MCP server](https://github.com/steephanselvaradjou/date-wrangler#an-mcp-server) for AI agents.
 
 ## The core model
 
@@ -570,7 +570,7 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Tax year | `tax year 2025-26`, `this tax year`, `last tax year`, `tax year start`, `tax year end 2024`, `Q1 of the tax year`, `tax week 3`, `tax year to date` — the fiscal year on your fiscal calendar, read exactly as `fiscal year` is: `tax year 2025-26` is F.Y. 2025-26, whose income `AY 2026-27` assesses. A fiscal calendar starts on the first of a month, so the UK's personal tax year, from 6 April, is read from 1 April; one that ends on a day given — `the tax year ending 5 April 2024` — ends there. `tax` before anything but a year changes nothing: `tax day`, `tax YTD` |
 | Split years | `2024-25`, `2012/13` with no FY follow `year_basis`, as any year does: on a fiscal basis the fiscal year 2024-25 (and `Q3 2024-25` its third quarter); on a calendar basis the years 2024 to 2025, of which `Q3 2024-25` is not one period, so `diagnose` says to write `FY2024-25`. `2011-12` is a fiscal year on a fiscal basis and December 2011 on a calendar one |
 | Quarter spellings | `Q3'24`, `Q3-2024`, `2024-Q3`, `2024Q3`, `FY24 Q3`, `3Q24`, `1H24`, `1HFY24`, `fiscal Q3`, `Q3 FY` — and a quarter, half or month beside its year: `Q3 in 2024`, `Q3/FY24`, `FY 2024 Qtr 3`, `2024 - third quarter`, `June in 2024`, `Mar/2024`, `2024 March`, and run together: `2024QTR3`, `FY2024-25QTR3`, `Qtr 3-24`, `2024March`, `MarchFY24`. A spaced dash after the label is a span, as `June - FY25` always was; before it, a heading: `FY24 - Q3`, `2024 - March` |
-| Years and labelled periods | `2024`, `the year 2024`, `Q1 of 2024`, `January 2024`, `CY2024` — see [which calendar](#configuration) for how a year is read |
+| Years and labelled periods | `2024`, `the year 2024`, `Q1 of 2024`, `January 2024`, `CY2024` — see [which calendar](https://github.com/steephanselvaradjou/date-wrangler#configuration) for how a year is read |
 | Fiscal month index | `third month of FY24`, `twelfth month`, `month 3 of FY24`, `FY24 month 3`, `fiscal month 3`, `months 3-5 of FY24`, and as reports head a column: `FY24 M3`, `FY24-M03`, `FY24 M3-M5`, read at confidence 0.8, since `M3` may be the money supply. Only straight after the fiscal year and only `M1` to `M12`: `M3 FY24`, `BMW M3 FY24` and `FY24 M25` read FY24 alone |
 | Month of a fiscal year | `June FY25`, `Jun-FY25`, `FY25 June`, `June FY 2024-25`, `Oct to Mar FY25` — the June *inside* FY25, so June 2024 with an April year; `June 2025` stays June 2025 |
 | Relative | `last 3 months`, `next 2 quarters`, `3 months ago`, `this week`, `yesterday` — and spelt short: `last 3months`, `3mos ago`, `last mth`, `prev quarter`, `a couple of weeks ago`, `yday`, `tmrw`. A single letter for a unit (`3m`) is not read: it is minutes or millions as often as months |
@@ -625,9 +625,9 @@ previous month` is February 2024, `2024 vs prior year` is 2023, and `Q1 2024 ver
 quarter last year` is Q1 2023 — not periods counted back from today, which nobody named. On
 its own, `the year before` has nothing to count from, and says so.
 
-[tests/test_formats.py](tests/test_formats.py) holds every shape above with the answer it
+[tests/test_formats.py](https://github.com/steephanselvaradjou/date-wrangler/blob/main/tests/test_formats.py) holds every shape above with the answer it
 must give, including real requests read exactly as they arrived
-([tests/additional_formats.txt](tests/additional_formats.txt)).
+([tests/additional_formats.txt](https://github.com/steephanselvaradjou/date-wrangler/blob/main/tests/additional_formats.txt)).
 
 **`<period> to date` runs from the start of the period up to and including today.** For
 the current period that is the period so far — `this year to date` is the same window as
@@ -660,7 +660,7 @@ date, so these are left alone on purpose:
 | `the year before`, on its own | before what? With a date beside it — `2024 vs the year before` — it is read |
 
 Version numbers, prices, phone numbers, invoice IDs, scores and measurements are all left
-alone too. See [tests/test_realworld.py](tests/test_realworld.py) for the full corpus.
+alone too. See [tests/test_realworld.py](https://github.com/steephanselvaradjou/date-wrangler/blob/main/tests/test_realworld.py) for the full corpus.
 
 ### Telling "nothing there" from "couldn't read it"
 
@@ -1105,9 +1105,9 @@ exact version and read the changelog before you move it.
 ## Security
 
 `.sql()` writes dates, never user text, into the query; see
-[What `.sql()` puts in the query](#ranges-are-half-open). To report a vulnerability, see
+[What `.sql()` puts in the query](https://github.com/steephanselvaradjou/date-wrangler#ranges-are-half-open). To report a vulnerability, see
 [SECURITY.md](https://github.com/steephanselvaradjou/date-wrangler/blob/main/SECURITY.md).
 
 ## License
 
-MIT © 2026 Steephan Selvaradjou — see [LICENSE](LICENSE).
+MIT © 2026 Steephan Selvaradjou — see [LICENSE](https://github.com/steephanselvaradjou/date-wrangler/blob/main/LICENSE).
