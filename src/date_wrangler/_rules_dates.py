@@ -315,9 +315,31 @@ _TD_TAIL = (
 #: The month a YTD runs to, and the words that lead to it: "YTD through March 2024". Not
 #: "to", which joins two dates: a rule here would also claim "compare YTD to March", which is
 #: two periods, and leave the 15 off "YTD to March 15". So "YTD to March" is joined as a
-#: span is, and resolve.year_to_date_ending() gives its two ends.
+#: span is, and resolve.to_date_ending() gives its two ends.
 _TD_UNTIL = r"(?:through|thru|till|until|up\s*to|upto|as\s+(?:of|at|on)|ending|ended)"
 _TD_MONTH = rf"{_MONTH}(?:\s*,\s*\d{{4}}|-\d{{2}}(?:\d{{2}})?(?!\d)|{_YEAR_SUFFIX})"
+_TD_SCALE = (
+    r"hours?|hrs?|min(?:ute)?s?|weekends?|per\s*cent|pct|party|parties"
+    r"|thousand|million|billion|lakhs?|crores?|k|m|mn|bn|cr"
+)
+#: A number that is no day of the month before it: "5%", "2.5", "15:00", "3/4", "15-20",
+#: "5 000", "12, 000", "2 weeks ago", "12 million", "1st quarter", "3 and 4", "3rd party".
+_TD_A_FIGURE = (
+    r"(?:\s*%|[.,:/]\d|,?\s+\d{3}\b|\s*(?:-|–|to|through|and|&|or)\s*\d"
+    rf"|\s+(?:{_UNIT}|{_TD_SCALE})\b)"
+)
+#: What may follow a month and a number for the number to be its day with no word such as
+#: "through" before them: the end, a stop, a year, or a word that joins it to another
+#: period. "YTD March 12 deals" counts deals.
+_TD_DAY_ENDS = (
+    r"(?=\s*(?:$|[\n\r;)\]?!]|[.,](?!\d)|\d{4}\b)"
+    r"|\s+(?:vs|versus|v/s|against|compared|and|with|for|by|is|was|than)\b)"
+)
+_TD_DAY = r"\s+(?:the\s+)?(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\b"
+#: Not the month of a day: "YTD through March 15" ends on the 15th. REGRESSION: the 15 was
+#: left over, and it ran to the end of March.
+_TD_NOT_A_DAY_LED = rf"(?!{_TD_DAY}(?!{_TD_A_FIGURE}))"
+_TD_NOT_A_DAY = rf"(?!{_TD_DAY}(?!{_TD_A_FIGURE}){_TD_DAY_ENDS})"
 _TD_YTD = r"(?:y[.-]?t[.-]?d|year[\s-]*to[\s-]*date)"
 
 #: Which to-date a phrase names: the letter of its abbreviation, or the unit spelt out.

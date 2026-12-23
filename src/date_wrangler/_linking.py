@@ -227,18 +227,56 @@ def _propagate_year(raws: list[_Raw], links: list[str | None]) -> None:
             _share_year(raws[lo : hi + 1], links[lo:hi], own)
     for lo, hi in _runs(links, lambda k: k is not None):
         if "compare" in links[lo:hi]:
-            _share_year(raws[lo : hi + 1], links[lo:hi], own)
+            alike = _alike_but_for_the_year(raws, links, lo, hi)
+            _share_year(raws[lo : hi + 1], links[lo:hi], own | alike)
+
+
+def _alike_but_for_the_year(
+    raws: list[_Raw], links: list[str | None], lo: int, hi: int
+) -> set[int]:
+    """The matches, by identity, of each side with no year that is another side but for
+    the year: "Q1 vs Q1 2024", "YTD to March vs YTD to March 2024". Given the 2024 it
+    would be compared with itself, so it stays the one in progress, on the other's basis:
+    "Q1 vs Q1 FY25" is two fiscal quarters. REGRESSION: both sides were 2024."""
+    sides: list[list[_Raw]] = [[raws[lo]]]
+    for k in range(lo, hi):
+        if links[k] == "compare":
+            sides.append([])
+        sides[-1].append(raws[k + 1])
+    dated = [side for side in sides if any(r.spec.year is not None for r in side)]
+    alike: set[int] = set()
+    for side in sides:
+        if any(r.spec.year is not None for r in side):
+            continue
+        twin = next((d for d in dated if _yearless(d) == _yearless(side)), None)
+        if twin is None:
+            continue
+        alike.update(id(r) for r in side)
+        basis = next((r.spec.basis for r in twin if r.spec.basis is not None), None)
+        for r in side:
+            # A month or a day is the same on either basis.
+            if r.spec.basis is None and r.spec.kind in (Kind.ABS_QUARTER, Kind.ABS_HALF):
+                r.spec = r.spec.with_(basis=basis)
+    return alike
+
+
+def _yearless(side: list[_Raw]) -> list[Spec]:
+    return [r.spec.with_(year=None, basis=None) for r in side]
 
 
 def _spans_with_a_year(raws: list[_Raw], links: list[str | None]) -> set[int]:
     """The matches of every span that states a year -- "Jan-Mar 2024" -- by identity. The
-    range step gives the start that year; a list or comparison around it must not."""
+    range step gives the start that year; a list or comparison around it must not.
+
+    And of every to-date with an end: "YTD to March vs 2024" is this year's against 2024,
+    as "YTD March vs 2024" is. REGRESSION: it was 2024's, compared with its own year."""
     own: set[int] = set()
     if "range" not in links:
         return own
     for lo, hi in _runs(links, lambda k: k == "range"):
         span = raws[lo : hi + 1]
-        if any(r.spec.year is not None for r in span):
+        to_date = span[0].spec.kind is Kind.TO_DATE
+        if to_date or any(r.spec.year is not None for r in span):
             own.update(id(r) for r in span)
     return own
 

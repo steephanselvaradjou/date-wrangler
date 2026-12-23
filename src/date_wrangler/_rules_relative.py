@@ -19,6 +19,7 @@ from ._rule_parts import (
     _ORD,
     _THE_YEAR,
     _UNIT,
+    _WEEKDAY_ALT,
     _basis_of,
     _direction_of,
     _period_suffix,
@@ -27,7 +28,7 @@ from ._rule_parts import (
     _unit_of,
     _year_from_suffix,
 )
-from ._rules_counted import _WITHIN_HEAD, _is_year, _nth_index, _nth_target, _weeks_in
+from ._rules_counted import _EDGE_BIZ, _WITHIN_HEAD, _is_year, _nth_index, _nth_target, _weeks_in
 from ._rules_dates import _p_day_month_year, _p_iso, _p_month_day_year, _p_numeric, _p_ordinal_day
 from ._rules_periods import (
     _FULL_YEAR_WORD,
@@ -43,6 +44,7 @@ from .spec import Kind, Part, Spec
 from .types import Anchor, Basis, Grain, Mod
 from .vocab import (
     ORDINALS,
+    WEEKDAYS,
     alt,
     find_month,
     ordinal_to_int,
@@ -88,6 +90,60 @@ _SUB_UNIT = r"(?:days?|weeks?|wks?|fortnights?|months?|mths?|mnths?|mos?|quarter
 #: An ordinal that says so: a word or a suffixed number. A bare "3" is a count, and "3
 #: months of 2024" must not become "the third month of 2024".
 _NTH_STRICT = rf"(?:{alt(ORDINALS)}|\d{{1,2}}(?:st|nd|rd|th)|last|final)"
+
+
+#: Counted back from the end: "2nd last", "second to last", "next to last", "penultimate".
+#: Not "first to last", nor "from the 2nd to last Monday", which are spans from one to the
+#: other; past "fifth to last" a span is the likelier: "the 10th to last day of June". Nor
+#: "the 1st and 2nd last Monday", which names two. REGRESSION: "the second to last Monday of
+#: June" was a span too, and "the second last Monday" was the last one, at full confidence.
+_NOT_FROM = "".join(
+    rf"(?<!{lead}\s)(?<!{lead}\s\s)(?<!{lead}\sthe\s)(?<!{lead}\s\sthe\s)"
+    for lead in ("from", "between", "day")
+)
+_FROM_THE_END = (
+    rf"(?:(?<!first\sand\s)(?<!(?:st|nd|rd|th)\sand\s)(?!first\b|1st\b)"
+    rf"(?:{alt(ORDINALS)}|\d{{1,2}}(?:st|nd|rd|th))[\s-]+last"
+    rf"|{_NOT_FROM}(?:second|2nd|third|3rd|fourth|4th|fifth|5th)[\s-]+to[\s-]+last"
+    r"|next[\s-]+to[\s-]+last|penultimate)"
+)
+#: What may be counted so: a weekday, a day or business day, a week, a month, a quarter.
+_END_UNIT = (
+    rf"(?:{_WEEKDAY_ALT})\.?|(?:{_EDGE_BIZ})?(?:day|date)|weeks?|wk|month|mth|quarter|qtr"
+)
+
+
+def _p_from_the_end(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"the 2nd last Monday of June", "the second to last day of the month", "the
+    penultimate week of 2024"."""
+    m = re.match(
+        rf"\s*(?:the\s+)?(?P<nth>{_FROM_THE_END})\s+(?P<unit>{_END_UNIT}){_NTH_OF}(?P<of>.+)$",
+        text,
+        re.IGNORECASE,
+    )
+    if not m:
+        return None
+    word = re.split(r"[\s-]", m.group("nth").strip(), maxsplit=1)[0].lower()
+    back = 2 if word in ("next", "penultimate") else ordinal_to_int(word)
+    target = _nth_target(m.group("of"), cfg)
+    if back is None or target is None:
+        return None
+    unit = m.group("unit").lower().rstrip(".")
+    if unit in WEEKDAYS:
+        # Five of a weekday is a month's most, as it is counted from the start.
+        return None if back > 5 else target.with_(nth_weekday=(-back, WEEKDAYS[unit]))
+    if unit.endswith(("day", "date")):
+        business = re.match(_EDGE_BIZ, unit, re.IGNORECASE) is not None
+        return target.with_(day_of_period=-back, pick_business_day=business)
+    if unit.startswith("q"):
+        # A quarter is labelled with its year, as "the last quarter of 2024" is.
+        if back > 4 or not (target.kind is Kind.ABS_YEAR or target.unit is Grain.YEAR):
+            return None
+        nth = ("fourth", "third", "second", "first")[back - 1]
+        tail = re.sub(rf"^\s*(?:the\s+)?{_THE_YEAR}", "", m.group("of"), flags=re.IGNORECASE)
+        return _p_quarter(f"{nth} quarter of {tail}", cfg)
+    grain = Grain.WEEK if unit.startswith("w") else Grain.MONTH
+    return target.with_(sub_period=(-back, 1, grain))
 
 
 def _p_sub_period(text: str, cfg: WranglerConfig) -> Spec | None:

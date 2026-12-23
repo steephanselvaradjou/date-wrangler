@@ -56,6 +56,8 @@ from ._rules_counted import (
     _FY_M,
     _FY_MONTHS,
     _FY_WEEKS,
+    _LIST_IN,
+    _MONTH_LIST,
     _MONTH_RUN,
     _NO_BASIS_BEFORE,
     _ONE_DAY,
@@ -64,6 +66,7 @@ from ._rules_counted import (
     _SUB_DAY,
     _SUB_DAY_COUNT,
     _WEEK_JOIN,
+    _WEEK_LIST,
     _WEEK_NO,
     _WEEK_RUN,
     _WEEK_WORD,
@@ -86,6 +89,8 @@ from ._rules_dates import (
     _TD_BASIS,
     _TD_CORE,
     _TD_MONTH,
+    _TD_NOT_A_DAY,
+    _TD_NOT_A_DAY_LED,
     _TD_PAST,
     _TD_TAIL,
     _TD_TARGET,
@@ -137,12 +142,15 @@ from ._rules_periods import (
 )
 from ._rules_relative import (
     _DAY_WORDS,
+    _END_UNIT,
+    _FROM_THE_END,
     _NTH_STRICT,
     _TOMORROW,
     _YESTERDAY,
     _p_day_keyword,
     _p_decline,
     _p_final_quarter,
+    _p_from_the_end,
     _p_in_future,
     _p_month_quarter,
     _p_months_of_year,
@@ -279,7 +287,8 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ytd_period",
-        rf"\b(?:(?:{_TD_PAST}\s+)?(?:{_TD_BASIS}[\s-]*)?{_TD_YTD}\s+(?:{_TD_UNTIL}\s+)?{_TD_MONTH}"
+        rf"\b(?:(?:{_TD_PAST}\s+)?(?:{_TD_BASIS}[\s-]*)?{_TD_YTD}\s+"
+        rf"(?:{_TD_UNTIL}\s+{_TD_MONTH}\b{_TD_NOT_A_DAY_LED}|{_TD_MONTH}\b{_TD_NOT_A_DAY})"
         rf"|{_TD_MONTH}\s+{_TD_YTD})\b",
         _p_to_date,
     ),
@@ -399,13 +408,16 @@ RULES: tuple[Rule, ...] = (
     # fiscal-year-first form takes nothing after it: "FY24 week 3 of Q2" is not FY24's.
     Rule(
         "week_counted",
-        rf"\b(?:(?:the\s+)?{_FISCAL_WEEK_WORD}{_WEEK_RUN}"
+        rf"\b(?:(?:the\s+)?{_FISCAL_WEEK_WORD}{_WEEK_LIST}{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}"
+        rf"|(?:the\s+)?{_FISCAL_WEEK_WORD}{_WEEK_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|{_WEEK_YEAR_SUFFIX})"
         rf"|{_FY_YEAR}{_FY_WEEKS}"
         # "week 3 to fiscal week 5": a run of fiscal weeks, the fiscal word at its end.
         rf"|(?:week|wk){_WEEK_NO}\d{{1,2}}\b{_WEEK_JOIN}{_FISCAL_WEEK_WORD}{_WEEK_NO}\d{{1,2}}\b"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|{_WEEK_YEAR_SUFFIX})"
         # "week 3 of January", "weeks 3 and 4 FY25". Not a calendar week, an ISO week.
+        rf"|(?:week|wk){_WEEK_LIST}"
+        rf"(?:{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}|\s+{_MARKED_YEAR}(?![-/.]\d))"
         rf"|(?:week|wk){_WEEK_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|\s+{_MARKED_YEAR}(?![-/.]\d)))\b",
         _p_week_counted,
@@ -429,6 +441,12 @@ RULES: tuple[Rule, ...] = (
     # Both must precede "relative" and the weekday rules, which otherwise claim the
     # opening words from the same position and win the alternation: "last day" scans as
     # "last 1 day" and "last Friday" as the weekday on its own.
+    # Ahead of all of them: "the second last Monday of June" is not its last Monday.
+    Rule(
+        "from_the_end",
+        rf"\b(?:the\s+)?{_FROM_THE_END}\s+(?:{_END_UNIT}){_NTH_OF}{_NTH_TARGET}\b{_NOT_ENDING}",
+        _p_from_the_end,
+    ),
     Rule(
         "edge_day",
         rf"\b(?:the\s+)?(?:first|1st|last|final)\s+(?:{_EDGE_BIZ})?(?:day|date){_NTH_OF}"
@@ -460,12 +478,16 @@ RULES: tuple[Rule, ...] = (
     # period after it: "month 3" alone says nothing about which year's month.
     Rule(
         "month_counted",
-        rf"\b(?:(?:the\s+)?(?:fiscal|financial|tax)\s+(?:month|mth){_MONTH_RUN}"
+        rf"\b(?:(?:the\s+)?(?:fiscal|financial|tax)\s+(?:month|mth){_MONTH_LIST}"
+        rf"{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}"
+        rf"|(?:the\s+)?(?:fiscal|financial|tax)\s+(?:month|mth){_MONTH_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|{_YEAR_SUFFIX})"
         rf"|{_FY_YEAR}(?:{_FY_MONTHS}|{_FY_M})"
         # A year after a plain "month 3" only when it is marked as one: "month 3 FY24".
         # REGRESSION: any four digits were, and "In month 3, 2000 customers churned" was
         # March 2000.
+        rf"|(?:the\s+)?(?:month|mth){_MONTH_LIST}"
+        rf"(?:{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}|\s+{_MARKED_YEAR}(?![-/.]\d))"
         rf"|(?:the\s+)?(?:month|mth){_MONTH_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|(?:\s*,)?\s+{_MARKED_YEAR}(?![-/.]\d)))\b",
         _p_month_counted,
@@ -575,8 +597,9 @@ RULES: tuple[Rule, ...] = (
     # Monday.
     Rule(
         "recurrence",
-        rf"\bevery\s+(?:other\s+)?(?:(?:{_NTH}\s+)?{_WEEKDAY_ALT}|day|week|fortnight|month"
-        rf"|quarter|year|weekday|weekend|{_NUM}\s+{_UNIT})\b",
+        rf"\b(?:every\s+(?:other\s+)?(?:(?:{_NTH}\s+)?{_WEEKDAY_ALT}|day|week|fortnight|month"
+        rf"|quarter|year|weekday|weekend|{_NUM}\s+{_UNIT})"
+        rf"|(?:every|each)\s+{_FROM_THE_END}\s+(?:{_END_UNIT}))\b",
         _p_decline("{text!r} recurs; it is not one period, so it is not resolved"),
     ),
     # "the summer months of 2024" and "summer-2024" as well. REGRESSION: the first was the

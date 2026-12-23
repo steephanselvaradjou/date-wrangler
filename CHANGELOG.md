@@ -16,12 +16,38 @@ The full notes for each release, with examples, are on the
   `YTD to September` is January to September 2024, as `YTD September` and
   `YTD through September` already were; it was January to September 2025. The same for
   `YTD to 15 September`, `YTD to Q3` and `fiscal YTD to March`, which was the whole of the
-  fiscal year in progress.
+  fiscal year in progress. A day later in the month in progress is still this year's:
+  `YTD to 30 June` ends this June, as `YTD to June` does.
 - **Changes answers.** `YTD to March 2024` is January to March 2024. It was the year to
   date and March 2024, two answers.
 - **Changes answers.** A span with a week number at one end, on a fiscal basis or in the days
   around New Year, no longer lands a year out. On a fiscal basis in June 2025,
   `week 50 to week 2` is December 2025 to January 2026; it ran to January 2027.
+- **Changes answers.** A to-date runs to the month or day written with it. The examples are
+  as of 15 June 2025.
+  - `YTD through March 15` ends on the 15th; it was all of March. `YTD 15 March` and
+    `YTD as of 15 March 2024` are one answer, not the year to date and a day. A number
+    that counts something else is still left alone: `YTD March 12 deals` is all of March.
+  - `FYTD March`, `CYTD March`, `QTD March`: the March was dropped, and they ran to today.
+  - `2024 YTD to March`, `FY24 YTD to September`: the end is in the year given. They ran
+    on into 2025. `2024 YTD March` was all of 2024.
+  - `last YTD to March`, `YTD March last year`: January to March 2024. The first ran to
+    March 2025, and the second was this year's.
+  - `MTD to March` is March and `QTD to March` its quarter. They ran to March 2026.
+  - `before YTD to March`, `since QTD to 15 March`: the word before is kept, as it is in
+    `before YTD March`. It was dropped.
+- **Changes answers.** `the 2nd last Monday of June`, `the second to last day of the month`,
+  `the penultimate week of 2024`, and `next to last`, count back from the end. "second last"
+  was the last one, "second to last" a span from the second to the last, and "penultimate"
+  was not read. `every penultimate Friday of the month` recurs, and is refused with that
+  reason. `from the 2nd to last Monday of June` is still a span.
+- **Changes answers.** `week 2 and 3 of FY25`, `week 2, 3 and 4 of FY25`,
+  `month 2 or 3 of FY25`: each week or month of FY25, as `weeks 2 and 3 of FY25` is.
+  "3 of FY25" was the 3rd of April.
+- **Changes answers.** `Q1 vs Q1 2024` and `YTD to March vs YTD to March 2024` compare this
+  year's with 2024's. Both sides were 2024. `Q1 vs Q1 FY25` compares two fiscal quarters.
+  `Q1 vs Q2 2024` still shares the year. A year to date never takes the year it is compared
+  with: `YTD to March vs 2024` is this year's, as `YTD March vs 2024` is.
 
 ## 2.7.0 — 2026-12-22
 

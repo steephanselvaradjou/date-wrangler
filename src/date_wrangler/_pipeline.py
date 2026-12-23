@@ -27,9 +27,16 @@ from ._connectors import (
     _Raw,
 )
 from ._linking import _apply_modifier, _unify
+from ._rules_dates import _TD_A_FIGURE, _TD_DAY_ENDS
 from .config import WranglerConfig
 from .normalize import Normalized
-from .resolve import UnresolvableSpec, default_year_for, resolve, year_to_date_ending
+from .resolve import (
+    UnresolvableSpec,
+    _apply_mod,
+    default_year_for,
+    resolve,
+    to_date_ending,
+)
 from .spec import Kind, Spec
 from .types import DateMatch, DateRange, Grain, grain_rank
 from .vocab import (
@@ -181,6 +188,47 @@ _DESCRIBES = re.compile(
     r"|'|\d(?!\d*(?:st|nd|rd|th)\b)|[qh]\s*\d|[fc]\.?y\.?\s*'?\d",
     re.IGNORECASE,
 )
+
+
+#: Between a to-date and the month or day it ends at, written straight after it on the same
+#: line: "FYTD March", "YTD 15 March", "YTD as of 15 March 2024".
+_TO_DATE_END = re.compile(
+    r"[^\S\r\n]+(as\s+(?:of|at|on)[^\S\r\n]+|end(?:ing|ed)[^\S\r\n]+)?", re.IGNORECASE
+)
+_A_DAY_LED = re.compile(rf"(?!{_TD_A_FIGURE})", re.IGNORECASE)
+_A_DAY_ENDS = re.compile(rf"(?!{_TD_A_FIGURE}){_TD_DAY_ENDS}", re.IGNORECASE)
+
+
+def _to_dates_with_an_end(
+    raws: list[_Raw], links: list[str | None], text: str, day: date, cfg: WranglerConfig
+) -> None:
+    """Join a to-date to the month or day written straight after it, as "to" and "through"
+    join them. Only where that is an end it can have: "last MTD March" and "MTD March next
+    year" stay two. REGRESSION: "FYTD March" lost the March, and "YTD 15 March" was the
+    year to date and a day.
+    """
+    for k, link in enumerate(links):
+        a, b = raws[k], raws[k + 1]
+        if (
+            link is not None
+            or a.spec.kind is not Kind.TO_DATE
+            or b.spec.kind not in (Kind.ABS_MONTH, Kind.ABS_DAY)
+            or b.spec.day_span is not None
+        ):
+            continue
+        gap = _TO_DATE_END.fullmatch(text, a.end, b.start)
+        # "MTD 1 March to 15 March" is a span beside an MTD, not where the MTD ends.
+        if gap is None or "range" in links[max(0, k - 1) : k + 2]:
+            continue
+        if b.spec.kind is Kind.ABS_DAY and text[b.start].isalpha() and b.spec.year is None:
+            # "FYTD March 12 deals": the 12 is not a day of March, or may not be.
+            stands = (_A_DAY_LED if gap.group(1) else _A_DAY_ENDS).match(text, b.end)
+            if stands is None:
+                continue
+        elif text[b.start : b.end] == "may" and _A_DAY_ENDS.match(text, b.end) is None:
+            continue  # "sales MTD may differ"
+        if to_date_ending(*_unify(a.spec, b.spec), day, cfg) is not None:
+            links[k] = "range"
 
 
 def _take_article(matches: list[DateMatch], text: str) -> list[DateMatch]:
@@ -441,7 +489,7 @@ def _merge(
 
     sa, sb = _unify(a.spec, b.spec)
     try:
-        ends = year_to_date_ending(sa, sb, day, cfg) if len(chain) == 2 else None
+        ends = to_date_ending(sa, sb, day, cfg) if len(chain) == 2 else None
         ra, rb = ends or (resolve(sa, day, cfg), resolve(sb, day, cfg))
     except UnresolvableSpec as exc:
         if diags is not None:
@@ -533,6 +581,14 @@ def _merge(
                 )
             )
         return None
+
+    if ends is not None:
+        # "before YTD to March" is before that year to date, as "before YTD March" is.
+        # REGRESSION: a span has no modifier of its own, so the "before" was dropped.
+        whole = _apply_modifier(_Raw(a.rule, a.spec, a.start, b.end), body, floor)
+        if whole.spec.mod is not None:
+            bounded = _apply_mod(merged, whole.spec.mod, day)
+            return _emit(bounded, whole.start, whole.end, norm, whole.spec.confidence)
 
     confidence = min(a.spec.confidence, b.spec.confidence)
     # A relative end fixes the other's year: "Q1 to last month" is this year's Q1.

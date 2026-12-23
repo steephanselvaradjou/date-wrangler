@@ -32,6 +32,7 @@ from ._pipeline import (
     _short_years_back,
     _single,
     _take_article,
+    _to_dates_with_an_end,
 )
 from ._prefilter import (
     _ORDER as _ORDER,
@@ -147,6 +148,7 @@ def parse(
     raws = _short_years_back(raws, body)
 
     links = _demote_lists(_link_kinds(raws, body))
+    _to_dates_with_an_end(raws, links, body, day, config)
     _month_years_at_the_end(raws, links, body, config)
     _propagate_year(raws, links)
     moved_back = _periods_moved_back(raws, links, body)
