@@ -32,6 +32,7 @@ from ._pipeline import (
     _short_years_back,
     _single,
     _take_article,
+    _to_dates_with_an_end,
 )
 from ._prefilter import (
     _ORDER as _ORDER,
@@ -147,6 +148,7 @@ def parse(
     raws = _short_years_back(raws, body)
 
     links = _demote_lists(_link_kinds(raws, body))
+    _to_dates_with_an_end(raws, links, body, day, config)
     _month_years_at_the_end(raws, links, body, config)
     _propagate_year(raws, links)
     moved_back = _periods_moved_back(raws, links, body)
@@ -364,7 +366,8 @@ def _annotate(
     annotated = {_to_bare(lo, removed) for lo, _ in removed}
     inserts: list[tuple[int, str]] = []
     for match in found:
-        hi = match.span[1]
+        # "week 2," takes its comma, and the brackets went before it.
+        hi = match.span[1] - (len(match.text) - len(match.text.rstrip(" \t,")))
         if hi in annotated or match.confidence < min_confidence:
             continue
         dates = render(match.range)
@@ -412,7 +415,7 @@ def _annotations_in(
         inner = m.group(1)
         if not inner:
             continue
-        before = _dates_ending_at(text, m.start(), once)
+        before = _dates_ending_at(_words_before(text, m.start(), out), once)
         if _only_dates(inner, once):
             if next(before, None) is not None:
                 out.append(m.span())
@@ -445,12 +448,25 @@ def _only_dates(s: str, read: Callable[[str], list[DateMatch]]) -> bool:
     return not any(ch.isalnum() for ch in leftover)
 
 
+def _words_before(text: str, at: int, removed: list[tuple[int, int]]) -> str:
+    """The words before ``at``, without the brackets already set aside. "the quarter before"
+    is only a date beside the one it counts from, and in "Q1 (January 2025 to March 2025)
+    vs the quarter before (...)" a bracket is between them. REGRESSION: its own bracket was
+    not seen, and every pass added another."""
+    start = max(0, at - 400)
+    near: list[tuple[int, int]] = []
+    for lo, hi in reversed(removed):
+        if hi <= start:
+            break
+        near.append((max(lo - start, 0), hi - start))
+    return _without(text[start:at], near[::-1])[-200:]
+
+
 def _dates_ending_at(
-    text: str, at: int, read: Callable[[str], list[DateMatch]]
+    head: str, read: Callable[[str], list[DateMatch]]
 ) -> Iterator[DateMatch]:
-    """The dates the last few words before ``at`` end in, each read on its own, the
+    """The dates the last few words of ``head`` end in, each read on its own, the
     shortest first -- lazily, because one is usually all that is asked for."""
-    head = text[max(0, at - 200) : at]
     for start in reversed([w.start() for w in re.finditer(r"\S+", head)][-_WORDS_BACK:]):
         words = head[start:]
         found = read(words)

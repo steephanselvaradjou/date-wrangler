@@ -16,6 +16,7 @@ from ._rule_parts import (
     _DIRWORD,
     _FY_WORD,
     _FY_YEAR,
+    _LISTED_ALONE,
     _MONTH,
     _NUM,
     _SEP,
@@ -210,8 +211,8 @@ def _fiscal_year_of_tail(tail: str, cfg: WranglerConfig) -> Spec | None:
 
 #: Between the two numbers of a run of weeks: "week 11-12", "weeks 11 to 12".
 _WEEK_JOIN = r"\s*(?:-|to|through|thru|till|until)\s*"
-#: Between numbers listed: "3, 4 and 5", "3 & 5".
-_LIST_JOIN = r"\s*(?:,\s*(?:and\s+|&\s*)?|and\s+|&\s*)"
+#: Between numbers listed: "3, 4 and 5", "3 & 5", "3 or 5".
+_LIST_JOIN = r"\s*(?:,\s*(?:and\s+|or\s+|&\s*)?|and\s+|or\s+|&\s*)"
 #: Between the two ends of a run: "3-5", "3 to 5".
 _SPAN_WORDS = re.compile(r"-|\b(?:to|through|thru|till|until)\b", re.IGNORECASE)
 
@@ -236,11 +237,25 @@ def _run(unit: str) -> str:
     )
 
 
+def _list(unit: str, number: str) -> str:
+    """A list after a unit said once and not in the plural: " 2 and 3" of "week 2 and 3 of
+    FY25". Only where something they are counted in follows, which "week 3 and 5 people"
+    has not, and only with a word before the last: "in week 2, 3 of the team" lists nothing.
+    REGRESSION: it was week 2 of this year, and "3 of FY25" the 3rd of April."""
+    more = rf"(?:{_said(unit)})?{number}\b"
+    return rf"{_WEEK_NO}{number}\b(?:\s*,\s*{more})*\s*(?:,\s*)?(?:and\s+|or\s+|&\s*){more}"
+
+
 _WEEK_RUN = _run(r"(?:week|wk)")
 _MONTH_RUN = _run(r"(?:month|mth)")
 #: The numbers a fiscal year holds: weeks 1 to 53, months 1 to 12.
 _WEEK_NUMBER = r"(?:0?[1-9]|[1-4]\d|5[0-3])"
 _MONTH_NUMBER = r"(?:0?[1-9]|1[0-2])"
+_WEEK_LIST = _list(r"(?:week|wk)", _WEEK_NUMBER)
+_MONTH_LIST = _list(r"(?:month|mth)", _MONTH_NUMBER)
+#: What such a list may be counted in: a year, a quarter. Not a month, whose days the
+#: numbers may be -- "week 2 and 30 of March" -- nor "the 2024 cohort".
+_LIST_IN = rf"\s+of\s+(?!(?:the\s+)?{_MONTH}\b|the\s+\d)(?:the\s+)?"
 
 
 def _whole_run(unit: str, number: str) -> str:
@@ -350,6 +365,15 @@ def _counted_in(
     return None, _iso_week_of(rest, cfg)
 
 
+#: After a fiscal year a list may leave the unit out, "FY25 week 2 and 3", if nothing it
+#: could count follows: "FY25 week 2 and 3 people" is one week.
+_FY_WEEK_LIST = rf"\s*(?:week|wk){_WEEK_LIST}{_LISTED_ALONE}"
+_FY_MONTH_LIST = rf"\s*(?:month|mth){_MONTH_LIST}{_LISTED_ALONE}"
+#: "week 2 and 3 of June": a month has five weeks at most, and "the 3rd of June" is how its
+#: day is written. "week 2 and 30 of March" is a week and a day.
+_MONTH_WEEK_LIST = _list(r"(?:week|wk)", r"[1-5]")
+
+
 def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | None:
     """Weeks or months numbered into a period: "fiscal week 3", "week 3 of FY25", "FY25
     weeks 3-5", "month 3 of FY24", "months 3-5 of FY24", "week 3 and week 5 of FY25".
@@ -366,10 +390,13 @@ def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | No
     # A calendar week -- "CW 3", "KW3", "calendar week 3" -- is an ISO week, and is read by
     # week_number whatever follows it.
     word = r"(?:week|wk)" if unit is Grain.WEEK else r"(?:month|mth)"
+    run, listed = (
+        (_WEEK_RUN, _WEEK_LIST) if unit is Grain.WEEK else (_MONTH_RUN, _MONTH_LIST)
+    )
     m = re.match(
         rf"\s*(?:(?P<fy>{_FY_YEAR})\s*(?:(?:fiscal|financial|tax)\s+)?{word}"
         rf"|(?:the\s+)?(?P<fiscal>{_FISCAL_LEAD}[\s-]*)?{word})"
-        rf"(?P<run>{_WEEK_RUN if unit is Grain.WEEK else _MONTH_RUN})(?P<tail>.*)$",
+        rf"(?P<run>{listed}|{run})(?P<tail>.*)$",
         text,
         re.IGNORECASE,
     )

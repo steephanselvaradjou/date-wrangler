@@ -17,14 +17,18 @@ from ._rule_parts import (
     _DIRWORD,
     _FY_WORD,
     _HWORD,
+    _MARKED_YEAR,
     _MONTH,
     _NUM,
     _ORD,
     _QWORD,
+    _REL_YEAR,
     _THE_YEAR,
     _UNIT,
     _YEAR,
+    _YEAR_NOT_A_COUNT,
     _YEAR_SUFFIX,
+    Parts,
     _basis_of,
     _direction_of,
     _fy_label_of_span,
@@ -109,6 +113,36 @@ def _p_quarter(text: str, cfg: WranglerConfig) -> Spec | None:
         return None
     year, basis, offset = _period_suffix(text, cfg)
     return Spec(Kind.ABS_QUARTER, year=year, index=index, basis=basis, year_offset=offset)
+
+
+#: Quarters with the Q said once: "Q2 and 3 of FY25", "quarters 1, 2 and 3 of 2024", "Q2 & 3
+#: 2024". Only with a year after them, which "Q2 and 3 people" has not.
+_QUARTER_LIST = (
+    rf"{_QWORD}\s*[1-4]\b(?:\s*,\s*[1-4]\b)*\s*(?:,\s*)?(?:and\s+|or\s+|&\s*)[1-4]\b"
+)
+_QUARTERS_OF = (
+    rf"(?:\s*{_MARKED_YEAR}|\s+of\s+(?:{_THE_YEAR})?(?:{_MARKED_YEAR}|{_BARE_YEAR})"
+    # Not a count: "Q1 and 2 2000 customers churned".
+    rf"|\s+{_YEAR_NOT_A_COUNT}|\s+of\s+{_REL_YEAR})(?![-/.]?\d)"
+)
+
+
+def _p_quarter_list(text: str, cfg: WranglerConfig) -> Parts | None:
+    """Each quarter of "Q2 and 3 of FY25", as "Q2 and Q3 of FY25" has them. REGRESSION: "3 of
+    FY25" was the 3rd of April."""
+    listed = re.match(_QUARTER_LIST, text, re.IGNORECASE)
+    if listed is None:
+        return None
+    of = text[listed.end() :]
+    numbers = list(re.finditer(r"[1-4]", listed.group()))
+    parts: Parts = []
+    for i, n in enumerate(numbers):
+        spec = _p_quarter(f"Q{n.group()} {of}", cfg)
+        if spec is None:
+            return None
+        end = len(text) if n is numbers[-1] else n.end()
+        parts.append((spec, n.start() if i else 0, end))
+    return parts
 
 
 #: A quarter or half as a label: Q3, 3Q, H1, 1H, and written out -- "Qtr 3", "Qtr. 3",

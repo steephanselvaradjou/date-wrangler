@@ -12,14 +12,19 @@ from datetime import date, timedelta
 from ._connectors import (
     _ARTICLE,
     _COMPARISON_LEAD,
+    _ENDS_IN_LAST_TO_DATE,
+    _ENDS_IN_MONTH_TO_DATE,
     _ENDS_IN_WEEKDAY,
     _GAP_WORDS,
     _NTH_LEAD,
     _NTH_TAIL,
+    _ORDINAL_THEN,
     _QUALIFIER_AFTER,
     _QUALIFIER_BEFORE,
     _RANGE_LEAD,
     _SPLIT_YEAR_TAIL,
+    _THEN_A_MONTH,
+    _THEN_A_YEAR,
     _UNIT_OF,
     _WEEKDAY_THEN_WEEK,
     _WEEKS_ON,
@@ -27,9 +32,16 @@ from ._connectors import (
     _Raw,
 )
 from ._linking import _apply_modifier, _unify
+from ._rules_dates import _TD_A_FIGURE, _TD_DAY_ENDS
 from .config import WranglerConfig
 from .normalize import Normalized
-from .resolve import UnresolvableSpec, default_year_for, resolve, year_to_date_ending
+from .resolve import (
+    UnresolvableSpec,
+    _apply_mod,
+    default_year_for,
+    resolve,
+    to_date_ending,
+)
 from .spec import Kind, Spec
 from .types import DateMatch, DateRange, Grain, grain_rank
 from .vocab import (
@@ -60,6 +72,7 @@ _SHORT_YEAR_BACK = re.compile(
 )
 
 
+_A_YEAR_BEFORE = re.compile(r"\b(?:19|20)\d{2}[\s-]{1,3}$")
 _LY_OR_PY = re.compile(r"\b[LlPp][Yy]\b")
 
 
@@ -151,12 +164,24 @@ def _anchors(
         if not _COUNTS_FROM_NAMED.match(text[b.start : b.end]):
             continue
         try:
-            start = resolve(a.spec, day, cfg).start
+            start = _start_beside(raws, links, k, day, cfg)
         except UnresolvableSpec:
             continue
         if start is not None:
             out[k + 1] = start
     return out
+
+
+def _start_beside(
+    raws: list[_Raw], links: list[str | None], k: int, day: date, cfg: WranglerConfig
+) -> date | None:
+    """Where the period at ``k`` starts, for the one that counts from it. The March of "2024
+    MTD to March vs the month before" is 2024's."""
+    if k and links[k - 1] == "range":
+        ends = to_date_ending(*_unify(raws[k - 1].spec, raws[k].spec), day, cfg)
+        if ends is not None:
+            return ends[1].start
+    return resolve(raws[k].spec, day, cfg).start
 
 
 def _number_groups(
@@ -181,6 +206,49 @@ _DESCRIBES = re.compile(
     r"|'|\d(?!\d*(?:st|nd|rd|th)\b)|[qh]\s*\d|[fc]\.?y\.?\s*'?\d",
     re.IGNORECASE,
 )
+
+
+#: Between a to-date and the month or day it ends at, written straight after it on the same
+#: line: "FYTD March", "YTD 15 March", "YTD as of 15 March 2024".
+_TO_DATE_END = re.compile(
+    r"[^\S\r\n]+(as\s+(?:of|at|on)[^\S\r\n]+|end(?:ing|ed)[^\S\r\n]+)?", re.IGNORECASE
+)
+_A_DAY_LED = re.compile(rf"(?!{_TD_A_FIGURE})", re.IGNORECASE)
+_A_DAY_ENDS = re.compile(rf"(?!{_TD_A_FIGURE}){_TD_DAY_ENDS}", re.IGNORECASE)
+
+
+def _to_dates_with_an_end(
+    raws: list[_Raw], links: list[str | None], text: str, day: date, cfg: WranglerConfig
+) -> None:
+    """Join a to-date to the month or day written straight after it, as "to" and "through"
+    join them. Only where that is an end it can have: "last MTD March" and "MTD March next
+    year" stay two. REGRESSION: "FYTD March" lost the March, and "YTD 15 March" was the
+    year to date and a day.
+    """
+    for k, link in enumerate(links):
+        a, b = raws[k], raws[k + 1]
+        if (
+            link is not None
+            or a.spec.kind is not Kind.TO_DATE
+            or b.spec.kind not in (Kind.ABS_MONTH, Kind.ABS_DAY)
+            or b.spec.day_span is not None
+        ):
+            continue
+        gap = _TO_DATE_END.fullmatch(text, a.end, b.start)
+        # "MTD 1 March to 15 March" is a span beside an MTD, not where the MTD ends.
+        if gap is None or "range" in links[max(0, k - 1) : k + 2]:
+            continue
+        if b.spec.kind is Kind.ABS_DAY and text[b.start].isalpha() and b.spec.year is None:
+            # "FYTD March 12 deals": the 12 is not a day of March, or may not be.
+            stands = (_A_DAY_LED if gap.group(1) else _A_DAY_ENDS).match(text, b.end)
+            if stands is None:
+                continue
+        elif text[b.start : b.end] == "may" and _A_DAY_ENDS.match(text, b.end) is None:
+            continue  # "sales MTD may differ"
+        elif b.spec.year is None and _A_YEAR_BEFORE.search(text, max(0, a.start - 8), a.start):
+            continue  # "2024 MTD May orders": a year no rule took, so which May is not known
+        if to_date_ending(*_unify(a.spec, b.spec), day, cfg) is not None:
+            links[k] = "range"
 
 
 def _take_article(matches: list[DateMatch], text: str) -> list[DateMatch]:
@@ -256,6 +324,19 @@ def _flag_unread_qualifiers(
             dropped = _NTH_TAIL.match(after)
         if dropped is None and _ENDS_IN_WEEKDAY.search(norm.original[lo:hi]):
             dropped = _WEEKDAY_THEN_WEEK.match(after) or _WEEKS_ON.search(before)
+        if dropped is None and _ENDS_IN_LAST_TO_DATE.match(norm.original[lo:hi]):
+            read_next = idx + 1 < len(spans) and spans[idx + 1][0] < hi + 24
+            dropped = None if read_next else _THEN_A_MONTH.match(after)
+        if dropped is None and _ENDS_IN_MONTH_TO_DATE.search(norm.original[lo:hi]):
+            dropped = _THEN_A_YEAR.match(after)
+            # Unless the number opens a date of its own: "March YTD 2024 Q1". The year read
+            # by itself is still one that may be this month's.
+            if dropped is not None and idx + 1 < len(spans):
+                opens, ends = spans[idx + 1]
+                if opens < hi + dropped.end() < ends:
+                    dropped = None
+        if dropped is None and norm.original[lo:hi].lower().startswith("last "):
+            dropped = _ORDINAL_THEN.search(before)
         if dropped is None:
             # "the quarter of <something not read as a month>": a bigger period that holds
             # the date. "the month of March" is March, so only a coarser unit counts.
@@ -416,6 +497,28 @@ def _part_of_day(raw: _Raw, body: str) -> str | None:
     return f"read {text!r} as today: date-wrangler answers in whole days"
 
 
+def _so_far(
+    to_date: DateRange, month: DateRange, day: date
+) -> tuple[DateRange, DateRange]:
+    """"MTD June", in June, is June so far: the month it names is the one it is in."""
+    if day not in month:
+        return to_date, month
+    end = day + timedelta(days=1)
+    return replace(to_date, end=end), replace(month, end=end)
+
+
+def _no_such_end(a: Spec, b: Spec) -> bool:
+    """Whether ``b`` may not move a year to make a span: "last MTD to March", asked in June,
+    is not last month to a March to come. "last QTD to May" runs forward as it stands."""
+    return (
+        a.kind is Kind.TO_DATE
+        and a.unit is not Grain.YEAR
+        and (a.direction < 0 or a.year is not None or a.year_offset is not None)
+        and b.kind in (Kind.ABS_MONTH, Kind.ABS_DAY)
+        and b.year in (None, a.year)
+    )
+
+
 def _merge(
     chain: list[_Raw],
     day: date,
@@ -441,7 +544,10 @@ def _merge(
 
     sa, sb = _unify(a.spec, b.spec)
     try:
-        ends = year_to_date_ending(sa, sb, day, cfg) if len(chain) == 2 else None
+        ends = to_date_ending(sa, sb, day, cfg) if len(chain) == 2 else None
+        beside = _TO_DATE_END.fullmatch(body, a.end, b.start) if ends is not None else None
+        if ends and beside and not beside.group(1) and b.spec.kind is Kind.ABS_MONTH:
+            ends = _so_far(*ends, day)
         ra, rb = ends or (resolve(sa, day, cfg), resolve(sb, day, cfg))
     except UnresolvableSpec as exc:
         if diags is not None:
@@ -464,7 +570,7 @@ def _merge(
         # REGRESSION: such an end stopped the search, which mattered once a month with no
         # year took the fiscal year in progress, and so could fall after last month.
         b_year = None
-        if not b.spec.has_explicit_year:
+        if not b.spec.has_explicit_year and not _no_such_end(sa, sb):
             b_year = sb.year if sb.year is not None else default_year_for(sb, day, cfg)
         if b_year is not None:
             try:
@@ -473,7 +579,7 @@ def _merge(
                 retried = None
             if retried is not None and retried.end is not None and retried.end > ra.start:
                 rb = retried
-        elif not a.spec.has_explicit_year:
+        elif not a.spec.has_explicit_year and not _no_such_end(sa, sb):
             base = sa.year if sa.year is not None else default_year_for(sa, day, cfg)
             far_end = rb.end
             if base is not None and far_end is not None:
@@ -533,6 +639,14 @@ def _merge(
                 )
             )
         return None
+
+    if ends is not None:
+        # "before YTD to March" is before that year to date, as "before YTD March" is.
+        # REGRESSION: a span has no modifier of its own, so the "before" was dropped.
+        whole = _apply_modifier(_Raw(a.rule, a.spec, a.start, b.end), body, floor)
+        if whole.spec.mod is not None:
+            bounded = _apply_mod(merged, whole.spec.mod, day)
+            return _emit(bounded, whole.start, whole.end, norm, whole.spec.confidence)
 
     confidence = min(a.spec.confidence, b.spec.confidence)
     # A relative end fixes the other's year: "Q1 to last month" is this year's Q1.

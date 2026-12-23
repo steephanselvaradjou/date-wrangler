@@ -15,6 +15,7 @@ from .arith import DateRangeOverflow
 from .calendars import (
     add_business_days,
     add_months,
+    calendar_year_of,
     day_range,
     fiscal_month_range,
     fiscal_year_of,
@@ -174,12 +175,6 @@ def _basis_for(spec: Spec, cfg: WranglerConfig) -> Basis:
     return cfg.effective_year_basis
 
 
-def _calendar_year_of(month: int, fiscal_label: int, cfg: WranglerConfig) -> int:
-    """The calendar year ``month`` falls in within fiscal year ``fiscal_label``."""
-    start = fiscal_year_start(fiscal_label, cfg.fiscal)
-    return start.year + (1 if month < start.month else 0)
-
-
 def _default_year(today: date, cfg: WranglerConfig, basis: Basis) -> int:
     """The year a bare period belongs to: the fiscal one in progress, not today.year."""
     if basis is Basis.FISCAL:
@@ -196,7 +191,7 @@ def _month_year(month: int, today: date, cfg: WranglerConfig, basis: Basis) -> i
     the calendar year, so "January" and "Q4" fell a year apart on a fiscal basis.
     """
     if basis is Basis.FISCAL:
-        return _calendar_year_of(month, fiscal_year_of(today, cfg.fiscal), cfg)
+        return calendar_year_of(month, fiscal_year_of(today, cfg.fiscal), cfg.fiscal)
     return today.year
 
 
@@ -230,55 +225,122 @@ def default_year_for(spec: Spec, today: date, cfg: WranglerConfig) -> int | None
     return _default_year(today, cfg, _basis_for(spec, cfg))
 
 
-def year_to_date_ending(
-    ytd: Spec, end: Spec, today: date, cfg: WranglerConfig
+def to_date_ending(
+    to_date: Spec, end: Spec, today: date, cfg: WranglerConfig
 ) -> tuple[DateRange, DateRange] | None:
     """The two ends of "YTD to September": the year to date as it stood at that end, and
-    the end itself. None when ``ytd`` is not a plain YTD, or ``end`` not a date in a year.
+    the end itself. None when ``to_date`` is not a plain YTD, QTD, MTD or WTD, or ``end``
+    is not a date inside one.
 
     With no year written, the end is the latest September begun, as "YTD September" has it,
     and the year to date is that year's. REGRESSION: the year in progress was taken for
     both, so asked in June it ran to a September still to come. A year that was written is
     kept -- "March next year", "Monday 15 September", whose weekday picks one -- and None
     comes back for a year not yet begun, which has no year to date.
+
+    "2024 YTD to March" and "last YTD to March" say which year, so the March is that
+    year's. REGRESSION: it was this year's, fifteen months on. "2024 MTD to March" is the
+    March of 2024, and "last MTD to May", asked in June, last month's days to its end; "last
+    MTD to March" is neither, and None.
     """
+    unit = to_date.unit
     if (
-        ytd.kind is not Kind.TO_DATE
-        or ytd.unit is not Grain.YEAR
-        or ytd.direction
-        or ytd.month is not None
-        or ytd.year is not None
-        or ytd.year_offset is not None
-        or ytd.mod is not None
-        or ytd.shift is not None
+        to_date.kind is not Kind.TO_DATE
+        or unit is None
+        or to_date.month is not None
+        or to_date.mod is not None
+        or to_date.shift is not None
         or end.is_relative
         or end.mod is not None
     ):
         return None
+    basis = _basis_for(to_date, cfg)
+    try:
+        within = _period_of_to_date(to_date, unit, today, cfg, basis)
+        last = (
+            _latest_end(end, today, cfg) if within is None
+            else _end_inside(end, within, today, cfg)
+        )
+        start = None
+        if within is not None and within.grain is unit:
+            start = within.start
+        elif last is not None and last.end is not None:
+            start = _period_start(last.end - timedelta(days=1), cfg, unit, basis)
+        if within is None and start is not None and start > today:
+            return None
+    except (DateRangeOverflow, OverflowError):
+        return None  # a fiscal year from before year 1, or a week past 9999
+    if last is None or start is None or last.end is None:
+        return None
+    ends, holds = grain_rank(last.grain), grain_rank(unit)
+    if ends > holds or (ends == holds and unit is Grain.YEAR):
+        return None
+    return DateRange(start, last.end, unit, basis), last
+
+
+def _latest_end(end: Spec, today: date, cfg: WranglerConfig) -> DateRange | None:
+    """``end`` as written, or the latest one begun when no year was. A day counts as begun
+    with its month: in mid June "YTD to 30 June" is this June's, as "YTD to June" is."""
     year_written = (
         end.year is not None
         or end.year_offset is not None
         or (end.kind is Kind.ABS_DAY and end.weekday is not None)
     )
-    basis = _basis_for(ytd, cfg)
+    last: DateRange | None
     try:
-        last: DateRange | None
-        try:
-            last = resolve(end, today, cfg)
-        except UnresolvableSpec:
-            last = None  # 29 February, in a year without one
-        if not year_written and (
-            last is None or (last.start is not None and last.start > today)
-        ):
-            last = _latest_begun(end, today, cfg) or last
-        if last is None or last.end is None or grain_rank(last.grain) >= grain_rank(Grain.YEAR):
-            return None
-        start = _period_start(last.end - timedelta(days=1), cfg, Grain.YEAR, basis)
-    except DateRangeOverflow:
-        return None  # a fiscal year that starts before year 1
-    if start > today:
+        last = resolve(end, today, cfg)
+    except UnresolvableSpec:
+        last = None  # 29 February, in a year without one
+    begins = None if last is None else last.start
+    if last is not None and begins is not None and last.grain is Grain.DAY:
+        begins = begins.replace(day=1)
+    if not year_written and (begins is None or begins > today):
+        last = _latest_begun(end, today, cfg) or last
+    return last
+
+
+def _period_of_to_date(
+    to_date: Spec, unit: Grain, today: date, cfg: WranglerConfig, basis: Basis
+) -> DateRange | None:
+    """The whole period the end must be in: the year of "2024 YTD", "2024 MTD" and "last
+    year's MTD", and the one before for "last YTD" and "last MTD". None when none is said."""
+    if to_date.year is not None:
+        return year_range(to_date.year, cfg.fiscal, basis)
+    grain, back = (Grain.YEAR, to_date.year_offset) if to_date.year_offset else (
+        unit, to_date.direction
+    )
+    if not back:
         return None
-    return DateRange(start, last.end, Grain.YEAR, basis), last
+    this = _period_start(today, cfg, grain, basis)
+    return DateRange(_shift(this, grain, back), _shift(this, grain, back + 1), grain, basis)
+
+
+def _end_inside(
+    end: Spec, period: DateRange, today: date, cfg: WranglerConfig
+) -> DateRange | None:
+    """``end`` in the year, or other period, given, or None if it has none there.
+
+    The year ``end`` takes is a calendar year, a fiscal label or an ISO year, by its kind
+    and basis, so each that could fall in ``period`` is tried. Its middle day decides, as
+    the Thursday of an ISO week does.
+    """
+    assert period.start is not None and period.end is not None
+    if end.year is not None or end.year_offset is not None:
+        tried = [end]
+    else:
+        first = period.start.year
+        tried = [end.with_(year=y) for y in range(max(1, first - 1), min(9999, first + 2) + 1)]
+    for spec in tried:
+        try:
+            found = resolve(spec, today, cfg)
+        except (UnresolvableSpec, DateRangeOverflow):
+            continue
+        if found.start is None or found.end is None:
+            continue
+        middle = found.start + (found.end - found.start - timedelta(days=1)) // 2
+        if period.start <= middle < period.end:
+            return found
+    return None
 
 
 def resolve(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
@@ -664,7 +726,7 @@ def _resolve_core(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
         # "meeting on March 3" states no year: the year in progress, on year_basis.
         year = spec.year if spec.year is not None else _month_year(spec.month, today, cfg, basis)
         if spec.basis is Basis.FISCAL and spec.year is not None:
-            year = _calendar_year_of(spec.month, spec.year, cfg)
+            year = calendar_year_of(spec.month, spec.year, cfg.fiscal)
         return day_range(date(year, spec.month, spec.day))
 
     if spec.kind is Kind.ABS_MONTH:
@@ -912,11 +974,24 @@ def _resolve_to_date(spec: Spec, today: date, cfg: WranglerConfig, basis: Basis)
     if spec.month is not None:
         # With no year, the most recent March that has actually finished.
         year = spec.year
+        if spec.year_offset:
+            # "March MTD last year": this year's, moved back by the offset. The year is the
+            # one "March last year" goes by.
+            year = _month_year(spec.month, today, cfg, basis)
+        if year is None and spec.direction < 0 and unit is Grain.YEAR:
+            # "last YTD March", "YTD March last year": last year's. REGRESSION: "last" was
+            # read and then not used, so it was this year's.
+            month = Spec(Kind.ABS_MONTH, month=spec.month, basis=Basis.CALENDAR)
+            ends = to_date_ending(spec.with_(month=None), month, today, cfg)
+            if ends is not None:
+                return ends[0]
         if year is None:
             year = today.year if date(today.year, spec.month, 1) <= today else today.year - 1
         end = month_range(year, spec.month).end
         assert end is not None
         start = _period_start(end - timedelta(days=1), cfg, unit, basis)
+        if unit is not Grain.YEAR and start <= today < end:
+            end = today + timedelta(days=1)  # "June MTD", in June, is June so far
         return DateRange(start, end, unit, basis)
 
     if spec.year is not None:
