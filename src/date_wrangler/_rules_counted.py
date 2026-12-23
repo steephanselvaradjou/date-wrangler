@@ -364,6 +364,18 @@ def _counted_in(
     return None, _iso_week_of(rest, cfg)
 
 
+#: After a fiscal year a list may leave the unit out, "FY25 week 2 and 3", if nothing it
+#: could count follows: "FY25 week 2 and 3 people" is one week.
+_LISTED_ALONE = (
+    r"(?=\s*(?:$|[\n\r;)\]?!]|[.,](?!\d))|\s+(?:vs|versus|v/s|against|compared)\b)"
+)
+_FY_WEEK_LIST = rf"\s*(?:week|wk){_WEEK_LIST}{_LISTED_ALONE}"
+_FY_MONTH_LIST = rf"\s*(?:month|mth){_MONTH_LIST}{_LISTED_ALONE}"
+#: "week 2 and 3 of June": a month has five weeks at most, and "the 3rd of June" is how its
+#: day is written. "week 2 and 30 of March" is a week and a day.
+_MONTH_WEEK_LIST = _list(r"(?:week|wk)", r"[1-5]")
+
+
 def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | None:
     """Weeks or months numbered into a period: "fiscal week 3", "week 3 of FY25", "FY25
     weeks 3-5", "month 3 of FY24", "months 3-5 of FY24", "week 3 and week 5 of FY25".

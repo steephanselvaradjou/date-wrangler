@@ -54,11 +54,14 @@ from ._rules_counted import (
     _EDGE_DIR,
     _FISCAL_WEEK_WORD,
     _FY_M,
+    _FY_MONTH_LIST,
     _FY_MONTHS,
+    _FY_WEEK_LIST,
     _FY_WEEKS,
     _LIST_IN,
     _MONTH_LIST,
     _MONTH_RUN,
+    _MONTH_WEEK_LIST,
     _NO_BASIS_BEFORE,
     _ONE_DAY,
     _ONE_MONTH,
@@ -89,6 +92,7 @@ from ._rules_dates import (
     _TD_BASIS,
     _TD_CORE,
     _TD_MONTH,
+    _TD_MQTD,
     _TD_NOT_A_DAY,
     _TD_NOT_A_DAY_LED,
     _TD_PAST,
@@ -125,6 +129,8 @@ from ._rules_periods import (
     _PART_ALT,
     _PART_TARGET,
     _QH,
+    _QUARTER_LIST,
+    _QUARTERS_OF,
     _p_ago,
     _p_assessment_year,
     _p_bare_year,
@@ -135,17 +141,20 @@ from ._rules_periods import (
     _p_part_of,
     _p_period_to_date,
     _p_quarter,
+    _p_quarter_list,
     _p_relative,
     _p_relative_fy,
     _p_this,
     _p_year,
 )
 from ._rules_relative import (
+    _BACK_UNIT,
     _DAY_WORDS,
     _END_UNIT,
     _FROM_THE_END,
     _NTH_STRICT,
     _TOMORROW,
+    _UNITS_BACK,
     _YESTERDAY,
     _p_day_keyword,
     _p_decline,
@@ -164,6 +173,7 @@ from ._rules_relative import (
     _p_till_now,
     _p_unit_before,
     _p_unit_before_last,
+    _p_units_back,
     _p_weekend,
     _p_within,
 )
@@ -289,13 +299,15 @@ RULES: tuple[Rule, ...] = (
         "ytd_period",
         rf"\b(?:(?:{_TD_PAST}\s+)?(?:{_TD_BASIS}[\s-]*)?{_TD_YTD}\s+"
         rf"(?:{_TD_UNTIL}\s+{_TD_MONTH}\b{_TD_NOT_A_DAY_LED}|{_TD_MONTH}\b{_TD_NOT_A_DAY})"
-        rf"|{_TD_MONTH}\s+{_TD_YTD})\b",
+        rf"|{_TD_MONTH}\s+(?:{_TD_YTD}|{_TD_MQTD}))\b",
         _p_to_date,
     ),
     Rule("to_date", rf"\b(?:{_TD_PAST}\s+)?{_TD_CORE}{_TD_TAIL}?\b", _p_to_date),
     Rule(
         "year_ytd",
-        rf"\b(?:(?:19|20)\d{{2}}|{_MARKED_YEAR})(?:\s+|-){_TD_YTD}\b",
+        rf"\b(?:(?:19|20)\d{{2}}|{_MARKED_YEAR})(?:\s+|-)(?:{_TD_YTD}"
+        # Only with its end: "2024 MTD" alone names no month.
+        rf"|{_TD_MQTD}(?=[^\S\r\n]+(?:(?:to|{_TD_UNTIL})\s+)?(?:\d{{1,2}}(?:st|nd|rd|th)?\s+)?{_MONTH}\b))\b",
         _p_to_date,
     ),
     # After to_date, so "year to date" and "last year to date" keep their YTD reading, and
@@ -411,7 +423,8 @@ RULES: tuple[Rule, ...] = (
         rf"\b(?:(?:the\s+)?{_FISCAL_WEEK_WORD}{_WEEK_LIST}{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}"
         rf"|(?:the\s+)?{_FISCAL_WEEK_WORD}{_WEEK_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|{_WEEK_YEAR_SUFFIX})"
-        rf"|{_FY_YEAR}{_FY_WEEKS}"
+        rf"|{_FY_YEAR}(?:{_FY_WEEK_LIST}|{_FY_WEEKS})"
+        rf"|(?:week|wk){_MONTH_WEEK_LIST}\s+of\s+{_MONTH}{_YEAR_SUFFIX}\b{_NOT_ENDING}"
         # "week 3 to fiscal week 5": a run of fiscal weeks, the fiscal word at its end.
         rf"|(?:week|wk){_WEEK_NO}\d{{1,2}}\b{_WEEK_JOIN}{_FISCAL_WEEK_WORD}{_WEEK_NO}\d{{1,2}}\b"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|{_WEEK_YEAR_SUFFIX})"
@@ -482,7 +495,7 @@ RULES: tuple[Rule, ...] = (
         rf"{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}"
         rf"|(?:the\s+)?(?:fiscal|financial|tax)\s+(?:month|mth){_MONTH_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|{_YEAR_SUFFIX})"
-        rf"|{_FY_YEAR}(?:{_FY_MONTHS}|{_FY_M})"
+        rf"|{_FY_YEAR}(?:{_FY_MONTH_LIST}|{_FY_MONTHS}|{_FY_M})"
         # A year after a plain "month 3" only when it is marked as one: "month 3 FY24".
         # REGRESSION: any four digits were, and "In month 3, 2000 customers churned" was
         # March 2000.
@@ -565,6 +578,11 @@ RULES: tuple[Rule, ...] = (
         _p_day_keyword,
     ),
     Rule(
+        "units_back",
+        rf"\b{_UNITS_BACK}\s+{_BACK_UNIT}\b(?!\s+(?:of|in)\b)",
+        _p_units_back,
+    ),
+    Rule(
         "unit_before_last",
         rf"\b(?:the\s+)?{_UNIT}\s+(?:before\s+last|after\s+next)\b",
         _p_unit_before_last,
@@ -622,6 +640,7 @@ RULES: tuple[Rule, ...] = (
         _p_weekday_of_week,
     ),
     Rule("weekday_rel", rf"\b(?:{_DIRWORD}|this)\s+{alt(WEEKDAY_NAMES)}\b", _p_weekday),
+    Rule("quarter_list", rf"\b{_QUARTER_LIST}{_QUARTERS_OF}\b", _p_quarter_list),
     Rule(
         "quarter",
         # "Q1-end 2024" is Q1 2024, as "year-end 2024" is the year. REGRESSION: it was a

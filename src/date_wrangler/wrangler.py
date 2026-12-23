@@ -414,7 +414,7 @@ def _annotations_in(
         inner = m.group(1)
         if not inner:
             continue
-        before = _dates_ending_at(text, m.start(), once)
+        before = _dates_ending_at(_words_before(text, m.start(), out), once)
         if _only_dates(inner, once):
             if next(before, None) is not None:
                 out.append(m.span())
@@ -447,12 +447,25 @@ def _only_dates(s: str, read: Callable[[str], list[DateMatch]]) -> bool:
     return not any(ch.isalnum() for ch in leftover)
 
 
+def _words_before(text: str, at: int, removed: list[tuple[int, int]]) -> str:
+    """The words before ``at``, without the brackets already set aside. "the quarter before"
+    is only a date beside the one it counts from, and in "Q1 (January 2025 to March 2025)
+    vs the quarter before (...)" a bracket is between them. REGRESSION: its own bracket was
+    not seen, and every pass added another."""
+    start = max(0, at - 400)
+    near: list[tuple[int, int]] = []
+    for lo, hi in reversed(removed):
+        if hi <= start:
+            break
+        near.append((max(lo - start, 0), hi - start))
+    return _without(text[start:at], near[::-1])[-200:]
+
+
 def _dates_ending_at(
-    text: str, at: int, read: Callable[[str], list[DateMatch]]
+    head: str, read: Callable[[str], list[DateMatch]]
 ) -> Iterator[DateMatch]:
-    """The dates the last few words before ``at`` end in, each read on its own, the
+    """The dates the last few words of ``head`` end in, each read on its own, the
     shortest first -- lazily, because one is usually all that is asked for."""
-    head = text[max(0, at - 200) : at]
     for start in reversed([w.start() for w in re.finditer(r"\S+", head)][-_WORDS_BACK:]):
         words = head[start:]
         found = read(words)

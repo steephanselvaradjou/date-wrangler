@@ -12,14 +12,17 @@ from datetime import date, timedelta
 from ._connectors import (
     _ARTICLE,
     _COMPARISON_LEAD,
+    _ENDS_IN_LAST_TO_DATE,
     _ENDS_IN_WEEKDAY,
     _GAP_WORDS,
     _NTH_LEAD,
     _NTH_TAIL,
+    _ORDINAL_THEN,
     _QUALIFIER_AFTER,
     _QUALIFIER_BEFORE,
     _RANGE_LEAD,
     _SPLIT_YEAR_TAIL,
+    _THEN_A_MONTH,
     _UNIT_OF,
     _WEEKDAY_THEN_WEEK,
     _WEEKS_ON,
@@ -227,8 +230,13 @@ def _to_dates_with_an_end(
                 continue
         elif text[b.start : b.end] == "may" and _A_DAY_ENDS.match(text, b.end) is None:
             continue  # "sales MTD may differ"
-        if to_date_ending(*_unify(a.spec, b.spec), day, cfg) is not None:
-            links[k] = "range"
+        ends = to_date_ending(*_unify(a.spec, b.spec), day, cfg)
+        if ends is None or (
+            # "MTD June", in June, is June so far: the month it names is the one it is in.
+            b.spec.kind is Kind.ABS_MONTH and gap.group(1) is None and day in ends[1]
+        ):
+            continue
+        links[k] = "range"
 
 
 def _take_article(matches: list[DateMatch], text: str) -> list[DateMatch]:
@@ -304,6 +312,11 @@ def _flag_unread_qualifiers(
             dropped = _NTH_TAIL.match(after)
         if dropped is None and _ENDS_IN_WEEKDAY.search(norm.original[lo:hi]):
             dropped = _WEEKDAY_THEN_WEEK.match(after) or _WEEKS_ON.search(before)
+        if dropped is None and _ENDS_IN_LAST_TO_DATE.match(norm.original[lo:hi]):
+            read_next = idx + 1 < len(spans) and spans[idx + 1][0] < hi + 24
+            dropped = None if read_next else _THEN_A_MONTH.match(after)
+        if dropped is None and norm.original[lo:hi].lower().startswith("last "):
+            dropped = _ORDINAL_THEN.search(before)
         if dropped is None:
             # "the quarter of <something not read as a month>": a bigger period that holds
             # the date. "the month of March" is March, so only a coarser unit counts.
@@ -464,6 +477,18 @@ def _part_of_day(raw: _Raw, body: str) -> str | None:
     return f"read {text!r} as today: date-wrangler answers in whole days"
 
 
+def _no_such_end(a: Spec, b: Spec) -> bool:
+    """Whether ``b`` may not move a year to make a span: "last MTD to March", asked in June,
+    is not last month to a March to come. "last QTD to May" runs forward as it stands."""
+    return (
+        a.kind is Kind.TO_DATE
+        and a.unit is not Grain.YEAR
+        and (a.direction < 0 or a.year is not None or a.year_offset is not None)
+        and b.kind in (Kind.ABS_MONTH, Kind.ABS_DAY)
+        and b.year in (None, a.year)
+    )
+
+
 def _merge(
     chain: list[_Raw],
     day: date,
@@ -512,7 +537,7 @@ def _merge(
         # REGRESSION: such an end stopped the search, which mattered once a month with no
         # year took the fiscal year in progress, and so could fall after last month.
         b_year = None
-        if not b.spec.has_explicit_year:
+        if not b.spec.has_explicit_year and not _no_such_end(sa, sb):
             b_year = sb.year if sb.year is not None else default_year_for(sb, day, cfg)
         if b_year is not None:
             try:
@@ -521,7 +546,7 @@ def _merge(
                 retried = None
             if retried is not None and retried.end is not None and retried.end > ra.start:
                 rb = retried
-        elif not a.spec.has_explicit_year:
+        elif not a.spec.has_explicit_year and not _no_such_end(sa, sb):
             base = sa.year if sa.year is not None else default_year_for(sa, day, cfg)
             far_end = rb.end
             if base is not None and far_end is not None:

@@ -340,6 +340,8 @@ _TD_DAY = r"\s+(?:the\s+)?(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\b"
 #: left over, and it ran to the end of March.
 _TD_NOT_A_DAY_LED = rf"(?!{_TD_DAY}(?!{_TD_A_FIGURE}))"
 _TD_NOT_A_DAY = rf"(?!{_TD_DAY}(?!{_TD_A_FIGURE}){_TD_DAY_ENDS})"
+#: "March MTD", "March 2024 QTD": the month before a shorter to-date, as before a YTD.
+_TD_MQTD = r"(?:[mq][.-]?t[.-]?d\b)"
 _TD_YTD = r"(?:y[.-]?t[.-]?d|year[\s-]*to[\s-]*date)"
 
 #: Which to-date a phrase names: the letter of its abbreviation, or the unit spelt out.
@@ -390,7 +392,7 @@ def _p_to_date(text: str, cfg: WranglerConfig) -> Spec | None:
     )
     month = find_month(low)
     year, basis = _year_from_suffix(text, cfg)
-    lead = re.match(rf"\s*((?:19|20)\d{{2}}|{_MARKED_YEAR})[\s-]+(?=y)", text, re.I)
+    lead = re.match(rf"\s*((?:19|20)\d{{2}}|{_MARKED_YEAR})[\s-]+(?=[ymq])", text, re.I)
     if year is None and lead is not None:
         # "2024 YTD": the year first, as a column heading puts it.
         year, basis = parse_year_token(lead.group(1), cfg)

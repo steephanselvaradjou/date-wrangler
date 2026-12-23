@@ -14,7 +14,7 @@ from datetime import date
 
 import pytest
 
-from date_wrangler import Basis, WranglerConfig, diagnose, parse
+from date_wrangler import Basis, WranglerConfig, diagnose, parse, substitute
 
 TODAY = date(2025, 6, 15)  # a Sunday; the default fiscal year starts in April
 
@@ -57,6 +57,16 @@ def read(text: str, config: WranglerConfig | None = None) -> list[tuple[str, dat
         ("QTD to March", date(2025, 1, 1), date(2025, 4, 1)),
         ("QTD to May", date(2025, 4, 1), date(2025, 6, 1)),
         ("QTD to September", date(2024, 7, 1), date(2024, 10, 1)),
+        # The shorter to-dates with a year, or the period before.
+        ("2024 MTD to March", date(2024, 3, 1), date(2024, 4, 1)),
+        ("MTD 2024 to March", date(2024, 3, 1), date(2024, 4, 1)),
+        ("FY24 QTD to December", date(2023, 10, 1), date(2024, 1, 1)),
+        ("last year's MTD to 15 March", date(2024, 3, 1), date(2024, 3, 16)),
+        ("last QTD March", date(2025, 1, 1), date(2025, 4, 1)),
+        ("last MTD to 10 May", date(2025, 5, 1), date(2025, 5, 11)),
+        ("March MTD", date(2025, 3, 1), date(2025, 4, 1)),
+        ("March 2024 QTD", date(2024, 1, 1), date(2024, 4, 1)),
+        ("June MTD", date(2025, 6, 1), date(2025, 6, 16)),
         # A day later this month is this year's, as the month itself is.
         ("YTD to 30 June", date(2025, 1, 1), date(2025, 7, 1)),
         ("YTD through June 30", date(2025, 1, 1), date(2025, 7, 1)),
@@ -97,6 +107,9 @@ def test_a_to_date_runs_to_the_end_written_with_it(text, start, end):
         ("YTD March 3 and 4 sales", ["YTD March"]),
         ("YTD March 12, 000 units", ["YTD March"]),
         ("sales MTD may differ", ["MTD"]),
+        ("last MTD to March", ["last MTD", "March"]),
+        ("last QTD to May", ["last QTD to May"]),
+        ("2024 MTD\nMarch 15", ["MTD", "March 15"]),
         # An end it cannot have, and one on the next line.
         ("last month to date 15 March", ["last month to date", "15 March"]),
         ("MTD March next year", ["MTD", "March next year"]),
@@ -267,3 +280,100 @@ def test_a_year_to_date_takes_no_year_from_what_it_is_compared_with(ytd, other):
     this_years = (ytd, date(2025, 1, 1), date(2025, 4, 1))
     assert read(f"{ytd} vs {other}")[0] == this_years
     assert read(f"{other} vs {ytd}")[-1] == this_years
+
+
+@pytest.mark.parametrize("ytd", ["MTD", "QTD", "FYTD"])
+def test_the_month_in_progress_named_after_a_to_date_adds_nothing(ytd):
+    assert [m[1:] for m in read(f"{ytd} June")] == [m[1:] for m in read(ytd)]
+
+
+def test_a_month_that_is_not_in_the_last_to_date_is_flagged():
+    found, diags = diagnose("last MTD March", today=TODAY)
+    assert [m.confidence for m in found] == [0.5] and "'March'" in diags[0].reason
+
+
+@pytest.mark.parametrize(
+    "text,start,end",
+    [
+        ("the second last month", date(2025, 4, 1), date(2025, 5, 1)),
+        ("second last month", date(2025, 4, 1), date(2025, 5, 1)),
+        ("second-last week", date(2025, 5, 26), date(2025, 6, 2)),
+        ("second to last quarter", date(2024, 10, 1), date(2025, 1, 1)),
+        ("the third last quarter", date(2024, 7, 1), date(2024, 10, 1)),
+        ("the 2nd last year", date(2023, 1, 1), date(2024, 1, 1)),
+    ],
+)
+def test_the_second_last_month_is_the_month_before_last(text, start, end):
+    assert read(text) == [(text, start, end)]
+
+
+@pytest.mark.parametrize(
+    "text,read_as",
+    [
+        ("she finished second last month", "last month"),
+        ("placed next to last month's report", "last month"),
+        ("from the 2nd to last week", "last week"),
+    ],
+)
+def test_a_word_beside_last_month_is_not_always_a_count(text, read_as):
+    assert [t for t, _, _ in read(text)] == [read_as]
+
+
+def test_the_second_last_friday_of_nothing_is_flagged():
+    found, diags = diagnose("the second last Friday", today=TODAY)
+    assert [m.confidence for m in found] == [0.5] and len(diags) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Q1 vs Q1 2024 and Q2 vs Q2 2024",
+        "Q1 2024 vs Q1 and Q2 2024 vs Q2",
+        "March vs March 2024, April vs April 2024",
+        "Jan to Mar vs Jan to Mar 2024 and Apr to Jun vs Apr to Jun 2024",
+        "Q1 and Q2 vs Q1 and Q2 2024",
+    ],
+)
+def test_each_pair_compares_this_year_with_2024(text):
+    years = [s.year for _, s, _ in read(text)]
+    assert sorted(years) == [2024, 2024, 2025, 2025]
+
+
+@pytest.mark.parametrize("text", ["Q1 and Q2 vs Q1 2024", "Q1 2024 vs Q1 and Q2"])
+def test_a_side_that_names_the_other_keeps_this_year_throughout(text):
+    assert {t: s.year for t, s, _ in read(text)} == {"Q1": 2025, "Q2": 2025, "Q1 2024": 2024}
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Q2 and 3 of FY25", "quarters 2 and 3 of FY25", "Q2 & 3 FY25", "quarter 2 or 3 of FY25"],
+)
+def test_a_list_of_quarters_with_the_q_said_once(text):
+    quarters = [(date(2024, 7, 1), date(2024, 10, 1)), (date(2024, 10, 1), date(2025, 1, 1))]
+    assert [(s, e) for _, s, e in read(text)] == quarters
+
+
+def test_a_number_after_a_quarter_needs_a_year_to_be_one():
+    assert [t for t, _, _ in read("Q2 and 3 people")] == ["Q2"]
+
+
+@pytest.mark.parametrize("unit,first", [("week", date(2024, 4, 8)), ("month", date(2024, 5, 1))])
+def test_a_list_after_a_fiscal_year(unit, first):
+    assert [s for _, s, _ in read(f"FY25 {unit} 2 and 3")][0] == first
+    assert len(read(f"FY25 {unit} 2 and 3")) == 2
+    assert len(read(f"FY25 {unit} 2 and 3 people")) == 1
+
+
+def test_weeks_two_and_three_of_a_month():
+    assert [(s, e) for _, s, e in read("week 2 and 3 of June")] == [
+        (date(2025, 6, 8), date(2025, 6, 15)),
+        (date(2025, 6, 15), date(2025, 6, 22)),
+    ]
+
+
+def test_dates_already_written_after_an_anchored_period_are_not_written_again():
+    """REGRESSION: "the quarter before" is a date only beside the Q1 it counts from, and the
+    Q1's own brackets came between them, so every pass added another pair."""
+    once = substitute("Q1 vs the quarter before", today=TODAY, keep_text=True)
+    assert once.count("(") == 2
+    assert substitute(once, today=TODAY, keep_text=True) == once

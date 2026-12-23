@@ -221,6 +221,7 @@ def _propagate_year(raws: list[_Raw], links: list[str | None]) -> None:
     """
     if "and" not in links and "list" not in links and "compare" not in links:
         return
+    links = _pairs_apart(raws, links)
     own = _spans_with_a_year(raws, links)
     for lo, hi in _runs(links, lambda k: k is not None and k != "compare"):
         if any(k in ("and", "list") for k in links[lo:hi]):
@@ -231,37 +232,71 @@ def _propagate_year(raws: list[_Raw], links: list[str | None]) -> None:
             _share_year(raws[lo : hi + 1], links[lo:hi], own | alike)
 
 
+def _pairs_apart(raws: list[_Raw], links: list[str | None]) -> list[str | None]:
+    """``links`` with the "and" between two comparisons taken out: "Q1 vs Q1 2024 and Q2 vs
+    Q2 2024" compares each quarter with its own twin. REGRESSION: the "and" made one side of
+    "Q1 2024 and Q2", so every quarter was 2024's, compared with itself."""
+    compared: list[tuple[int, int]] = []  # the first and last match of each
+    for k, link in enumerate(links):
+        if link != "compare":
+            continue
+        lo, hi = k, k + 1
+        while lo > 0 and links[lo - 1] == "range":
+            lo -= 1
+        while hi < len(links) and links[hi] == "range":
+            hi += 1
+        if _twins(raws[lo : k + 1], raws[k + 1 : hi + 1]):
+            compared.append((lo, hi))
+    out = list(links)
+    for (_, end), (start, _) in zip(compared, compared[1:], strict=False):
+        if start == end + 1 and links[end] in ("and", "list"):
+            out[end] = None
+    return out
+
+
+def _twins(a: list[_Raw], b: list[_Raw]) -> bool:
+    """Whether two periods are the same but for the year, which only one of them has."""
+    dated = [any(r.spec.year is not None for r in period) for period in (a, b)]
+    return dated[0] != dated[1] and _yearless(a) == _yearless(b)
+
+
+def _yearless(period: list[_Raw]) -> list[Spec]:
+    return [r.spec.with_(year=None, basis=None) for r in period]
+
+
 def _alike_but_for_the_year(
     raws: list[_Raw], links: list[str | None], lo: int, hi: int
 ) -> set[int]:
-    """The matches, by identity, of each side with no year that is another side but for
-    the year: "Q1 vs Q1 2024", "YTD to March vs YTD to March 2024". Given the 2024 it
-    would be compared with itself, so it stays the one in progress, on the other's basis:
-    "Q1 vs Q1 FY25" is two fiscal quarters. REGRESSION: both sides were 2024."""
-    sides: list[list[_Raw]] = [[raws[lo]]]
+    """The matches, by identity, of each side with no year that names a period another side
+    does but for the year: "Q1 vs Q1 2024", "Q1 and Q2 vs Q1 2024". Given the 2024 it would
+    be compared with itself, so it stays the one in progress, on the other's basis: "Q1 vs
+    Q1 FY25" is two fiscal quarters. REGRESSION: both sides were 2024."""
+    # Each side a list of periods, and each period the matches of a span, or one.
+    sides: list[list[list[_Raw]]] = [[[raws[lo]]]]
     for k in range(lo, hi):
-        if links[k] == "compare":
-            sides.append([])
-        sides[-1].append(raws[k + 1])
-    dated = [side for side in sides if any(r.spec.year is not None for r in side)]
+        if links[k] == "range":
+            sides[-1][-1].append(raws[k + 1])
+        elif links[k] == "compare":
+            sides.append([[raws[k + 1]]])
+        else:
+            sides[-1].append([raws[k + 1]])
     alike: set[int] = set()
     for side in sides:
-        if any(r.spec.year is not None for r in side):
+        members = [r for period in side for r in period]
+        if any(r.spec.year is not None for r in members):
             continue
-        twin = next((d for d in dated if _yearless(d) == _yearless(side)), None)
+        twin = next(
+            (t for other in sides for t in other for p in side if _twins(p, t)), None
+        )
         if twin is None:
             continue
-        alike.update(id(r) for r in side)
+        alike.update(id(r) for r in members)
         basis = next((r.spec.basis for r in twin if r.spec.basis is not None), None)
-        for r in side:
+        for r in members:
             # A month or a day is the same on either basis.
             if r.spec.basis is None and r.spec.kind in (Kind.ABS_QUARTER, Kind.ABS_HALF):
                 r.spec = r.spec.with_(basis=basis)
     return alike
-
-
-def _yearless(side: list[_Raw]) -> list[Spec]:
-    return [r.spec.with_(year=None, basis=None) for r in side]
 
 
 def _spans_with_a_year(raws: list[_Raw], links: list[str | None]) -> set[int]:

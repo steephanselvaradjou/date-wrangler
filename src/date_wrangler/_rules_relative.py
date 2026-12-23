@@ -101,10 +101,11 @@ _NOT_FROM = "".join(
     rf"(?<!{lead}\s)(?<!{lead}\s\s)(?<!{lead}\sthe\s)(?<!{lead}\s\sthe\s)"
     for lead in ("from", "between", "day")
 )
+_NTH_BACK = r"(?:second|2nd|third|3rd|fourth|4th|fifth|5th)"
 _FROM_THE_END = (
     rf"(?:(?<!first\sand\s)(?<!(?:st|nd|rd|th)\sand\s)(?!first\b|1st\b)"
     rf"(?:{alt(ORDINALS)}|\d{{1,2}}(?:st|nd|rd|th))[\s-]+last"
-    rf"|{_NOT_FROM}(?:second|2nd|third|3rd|fourth|4th|fifth|5th)[\s-]+to[\s-]+last"
+    rf"|{_NOT_FROM}{_NTH_BACK}[\s-]+to[\s-]+last"
     r"|next[\s-]+to[\s-]+last|penultimate)"
 )
 #: What may be counted so: a weekday, a day or business day, a week, a month, a quarter.
@@ -479,6 +480,32 @@ def _p_unit_before_last(text: str, cfg: WranglerConfig) -> Spec | None:
         return None
     direction = -1 if m.group(2).lower().startswith("before") else 1
     return Spec(Kind.AGO, count=2 * _scale_of(m.group(1)), unit=unit, direction=direction)
+
+
+#: Units counted back from the one in progress: "the second last month" is the month before
+#: last. Not a day: "the second last day" is of something.
+_BACK_UNIT = r"(?:week|wk|month|mth|quarter|qtr|year|yr)"
+#: Only with "the", a hyphen, "to", or nothing before it: "she finished second last month"
+#: is last month. "next to last month" is too, beside it.
+_UNITS_BACK = (
+    rf"(?:the\s+{_NTH_BACK}[\s-]+last|{_NOT_FROM}the\s+{_NTH_BACK}[\s-]+to[\s-]+last"
+    rf"|{_NOT_FROM}{_NTH_BACK}(?:-last|[\s-]+to[\s-]+last)"
+    rf"|(?<![^\n]){_NTH_BACK}\s+last)"
+)
+
+
+def _p_units_back(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"the second last month", "third-last quarter": the month before last, and the quarter
+    before that. REGRESSION: "the second last month" was last month, at full confidence."""
+    m = re.match(
+        rf"\s*(?:the\s+)?(?P<nth>{_NTH_BACK})\b.*?(?P<unit>{_BACK_UNIT})$", text, re.IGNORECASE
+    )
+    if not m:
+        return None
+    count, unit = ordinal_to_int(m.group("nth").lower()), _unit_of(m.group("unit"))
+    if count is None or unit is None:
+        return None
+    return Spec(Kind.AGO, count=count, unit=unit, direction=-1)
 
 
 def _p_unit_before(text: str, cfg: WranglerConfig) -> Spec | None:

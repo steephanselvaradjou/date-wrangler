@@ -437,6 +437,18 @@ _NTH_TAIL = re.compile(
 )
 
 
+#: "last MTD March", when last month was not March: the month is left unread.
+_ENDS_IN_LAST_TO_DATE = re.compile(
+    r"^(?:the\s+)?(?:last|previous|prior|ly|py|l[mq]td)\b.*\b(?:l?[mqw]td)\s*$", re.IGNORECASE
+)
+_THEN_A_MONTH = re.compile(
+    rf"^\s+(?:(?:to|through|until|till|ending)\s+)?(?!may\s+[a-z])(?:{alt(MONTH_NAMES)})\b",
+    re.IGNORECASE,
+)
+#: "the second last Friday", with nothing it is counted in: of the month, or before last?
+_ORDINAL_THEN = re.compile(r"\bthe\s+(?:second|third|fourth|fifth)[\s-]+$", re.IGNORECASE)
+
+
 def _looks_like_a_person(text: str, start: int, end: int) -> bool:
     """Whether a month word is being used as somebody's name.
 

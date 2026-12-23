@@ -244,14 +244,15 @@ def to_date_ending(
     comes back for a year not yet begun, which has no year to date.
 
     "2024 YTD to March" and "last YTD to March" say which year, so the March is that
-    year's. REGRESSION: it was this year's, fifteen months on.
+    year's. REGRESSION: it was this year's, fifteen months on. "2024 MTD to March" is the
+    March of 2024, and "last MTD to May", asked in June, last month's days to its end; "last
+    MTD to March" is neither, and None.
     """
     unit = to_date.unit
     if (
         to_date.kind is not Kind.TO_DATE
         or unit is None
         or to_date.month is not None
-        or to_date.year_offset is not None
         or to_date.mod is not None
         or to_date.shift is not None
         or end.is_relative
@@ -260,17 +261,18 @@ def to_date_ending(
         return None
     basis = _basis_for(to_date, cfg)
     try:
-        if to_date.year is not None or to_date.direction:
-            year = _year_of_to_date(to_date, today, cfg, basis) if unit is Grain.YEAR else None
-            last = None if year is None else _end_inside(end, year, today, cfg)
-            start = None if year is None else year.start
-        else:
-            last = _latest_end(end, today, cfg)
-            start = None
-            if last is not None and last.end is not None:
-                start = _period_start(last.end - timedelta(days=1), cfg, unit, basis)
-            if start is not None and start > today:
-                return None
+        within = _period_of_to_date(to_date, unit, today, cfg, basis)
+        last = (
+            _latest_end(end, today, cfg) if within is None
+            else _end_inside(end, within, today, cfg)
+        )
+        start = None
+        if within is not None and within.grain is unit:
+            start = within.start
+        elif last is not None and last.end is not None:
+            start = _period_start(last.end - timedelta(days=1), cfg, unit, basis)
+        if within is None and start is not None and start > today:
+            return None
     except (DateRangeOverflow, OverflowError):
         return None  # a fiscal year from before year 1, or a week past 9999
     if last is None or start is None or last.end is None:
@@ -302,30 +304,36 @@ def _latest_end(end: Spec, today: date, cfg: WranglerConfig) -> DateRange | None
     return last
 
 
-def _year_of_to_date(
-    to_date: Spec, today: date, cfg: WranglerConfig, basis: Basis
-) -> DateRange:
-    """The whole year "2024 YTD" or "last YTD" is a part of."""
+def _period_of_to_date(
+    to_date: Spec, unit: Grain, today: date, cfg: WranglerConfig, basis: Basis
+) -> DateRange | None:
+    """The whole period the end must be in: the year of "2024 YTD", "2024 MTD" and "last
+    year's MTD", and the one before for "last YTD" and "last MTD". None when none is said."""
     if to_date.year is not None:
         return year_range(to_date.year, cfg.fiscal, basis)
-    this = _period_start(today, cfg, Grain.YEAR, basis)
-    return DateRange(_shift(this, Grain.YEAR, -1), this, Grain.YEAR, basis)
+    grain, back = (Grain.YEAR, to_date.year_offset) if to_date.year_offset else (
+        unit, to_date.direction
+    )
+    if not back:
+        return None
+    this = _period_start(today, cfg, grain, basis)
+    return DateRange(_shift(this, grain, back), _shift(this, grain, back + 1), grain, basis)
 
 
 def _end_inside(
-    end: Spec, year: DateRange, today: date, cfg: WranglerConfig
+    end: Spec, period: DateRange, today: date, cfg: WranglerConfig
 ) -> DateRange | None:
-    """``end`` in the year given, or None if it has none there.
+    """``end`` in the year, or other period, given, or None if it has none there.
 
     The year ``end`` takes is a calendar year, a fiscal label or an ISO year, by its kind
-    and basis, so each that could fall in ``year`` is tried. Its middle day decides, as
+    and basis, so each that could fall in ``period`` is tried. Its middle day decides, as
     the Thursday of an ISO week does.
     """
-    assert year.start is not None and year.end is not None
+    assert period.start is not None and period.end is not None
     if end.year is not None or end.year_offset is not None:
         tried = [end]
     else:
-        first = year.start.year
+        first = period.start.year
         tried = [end.with_(year=y) for y in range(max(1, first - 1), min(9999, first + 2) + 1)]
     for spec in tried:
         try:
@@ -335,7 +343,7 @@ def _end_inside(
         if found.start is None or found.end is None:
             continue
         middle = found.start + (found.end - found.start - timedelta(days=1)) // 2
-        if year.start <= middle < year.end:
+        if period.start <= middle < period.end:
             return found
     return None
 
@@ -983,6 +991,8 @@ def _resolve_to_date(spec: Spec, today: date, cfg: WranglerConfig, basis: Basis)
         end = month_range(year, spec.month).end
         assert end is not None
         start = _period_start(end - timedelta(days=1), cfg, unit, basis)
+        if unit is not Grain.YEAR and start <= today < end:
+            end = today + timedelta(days=1)  # "June MTD", in June, is June so far
         return DateRange(start, end, unit, basis)
 
     if spec.year is not None:
