@@ -46,7 +46,9 @@ jobs:
             python-version: "3.10"
           - os: windows-latest
             python-version: "3.14"
-          - os: macos-latest
+          # Named, not macos-latest: jobs for that label sat 15 minutes without a runner and
+          # were cancelled, which failed runs whose tests had all passed.
+          - os: macos-15
             python-version: "3.14"
     steps:
       - uses: actions/checkout@v7
