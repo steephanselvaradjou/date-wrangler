@@ -7,6 +7,22 @@ change that breaks existing callers comes only with a new major version. Entries
 The full notes for each release, with examples, are on the
 [releases page](https://github.com/steephanselvaradjou/date-wrangler/releases).
 
+## Unreleased
+
+### Fixed
+
+- **Changes answers.** A year to date with an end after "to", and no year written, ends at
+  the latest one begun rather than one still to come. Asked in June 2025,
+  `YTD to September` is January to September 2024, as `YTD September` and
+  `YTD through September` already were; it was January to September 2025. The same for
+  `YTD to 15 September`, `YTD to Q3` and `fiscal YTD to March`, which was the whole of the
+  fiscal year in progress.
+- **Changes answers.** `YTD to March 2024` is January to March 2024. It was the year to
+  date and March 2024, two answers.
+- **Changes answers.** A span with a week number at one end, on a fiscal basis or in the days
+  around New Year, no longer lands a year out. On a fiscal basis in June 2025,
+  `week 50 to week 2` is December 2025 to January 2026; it ran to January 2027.
+
 ## 2.7.0 — 2026-12-22
 
 A count from a named day now lands on that day. "a week from today" is one day, a week on;
