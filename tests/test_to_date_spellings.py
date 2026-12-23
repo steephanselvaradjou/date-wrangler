@@ -7,8 +7,8 @@ was the *calendar* year to date; "from 01/06/2018 till date" lost its end; "YTD 
 and "YTD through March 2024" were two dates each.
 
 Left unread or apart on purpose: "till the date" and "as on this date", which usually go
-on "... of joining"; "to date" alone, which is only ever an end; "YTD, 2024", which lists
-two periods; and "YTD to March", which "to" makes a span.
+on "... of joining"; "to date" alone, which is only ever an end; and "YTD, 2024", which
+lists two periods.
 """
 
 from __future__ import annotations
@@ -54,7 +54,8 @@ _GROUPS: dict[str, list[str]] = {
                        "YTD until March 2024", "YTD up to March 2024", "YTD upto March 2024",
                        "YTD as of March 2024", "YTD as at March 2024", "YTD as on March 2024",
                        "March 2024 YTD", "Mar-24 YTD", "year-to-date March 2024",
-                       "YTD ending March 2024", "YTD ended March 2024"],
+                       "YTD ending March 2024", "YTD ended March 2024",
+                       "YTD to March 2024", "YTD to Mar-24", "year to date to March 2024"],
     "till date": ["until date", "till now", "until now", "till today", "until today", "up to now",
                   "up till now", "uptill now", "till dt", "TILL DATE", "upto now", "until present",
                   "till present"],

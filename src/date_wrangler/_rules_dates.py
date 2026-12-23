@@ -313,7 +313,9 @@ _TD_TAIL = (
     rf"|\s+(?:{_PAST}\s+{_TD_UNIT_WORD}|ly|py))"
 )
 #: The month a YTD runs to, and the words that lead to it: "YTD through March 2024". Not
-#: "to": "YTD to March" is a span, both ends its own, as "to" always makes one.
+#: "to", which joins two dates: a rule here would also claim "compare YTD to March", which is
+#: two periods, and leave the 15 off "YTD to March 15". So "YTD to March" is joined as a
+#: span is, and resolve.year_to_date_ending() gives its two ends.
 _TD_UNTIL = r"(?:through|thru|till|until|up\s*to|upto|as\s+(?:of|at|on)|ending|ended)"
 _TD_MONTH = rf"{_MONTH}(?:\s*,\s*\d{{4}}|-\d{{2}}(?:\d{{2}})?(?!\d)|{_YEAR_SUFFIX})"
 _TD_YTD = r"(?:y[.-]?t[.-]?d|year[\s-]*to[\s-]*date)"

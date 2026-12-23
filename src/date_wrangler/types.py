@@ -874,7 +874,8 @@ class DateMatch:
     #: could not be made, which the diagnostics explain. None for the first in a group.
     joined_by: str | None = None
     #: The two periods a span was made from, each as it reads on its own: "from 2012 to
-    #: 2013" is 2012 and 2013, "1-15 March" the 1st and the 15th. None for anything else.
+    #: 2013" is 2012 and 2013, "1-15 March" the 1st and the 15th. "YTD to March 2024" is
+    #: the year to date as it stood then, and March 2024. None for anything else.
     endpoints: tuple[DateRange, DateRange] | None = None
 
     @property

@@ -29,7 +29,7 @@ from ._connectors import (
 from ._linking import _apply_modifier, _unify
 from .config import WranglerConfig
 from .normalize import Normalized
-from .resolve import UnresolvableSpec, default_year_for, resolve
+from .resolve import UnresolvableSpec, default_year_for, resolve, year_to_date_ending
 from .spec import Kind, Spec
 from .types import DateMatch, DateRange, Grain, grain_rank
 from .vocab import (
@@ -441,7 +441,8 @@ def _merge(
 
     sa, sb = _unify(a.spec, b.spec)
     try:
-        ra, rb = resolve(sa, day, cfg), resolve(sb, day, cfg)
+        ends = year_to_date_ending(sa, sb, day, cfg) if len(chain) == 2 else None
+        ra, rb = ends or (resolve(sa, day, cfg), resolve(sb, day, cfg))
     except UnresolvableSpec as exc:
         if diags is not None:
             diags.append(Diagnostic(body[a.start : b.end], (a.start, b.end), "range", str(exc)))
