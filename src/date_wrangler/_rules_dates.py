@@ -20,13 +20,16 @@ from ._rule_parts import (
     _NUM,
     _PAST,
     _PAST_RE,
+    _PLAIN_SPLIT,
     _QWORD,
     _TAX_YEAR,
     _UNIT,
     _WEEKDAY_ALT,
     _WEEKDAY_RE,
     _YEAR,
+    _YEAR_NOT_A_COUNT,
     _YEAR_SUFFIX,
+    _YEAR_TAIL_RE,
     _fy_label_of_span,
     _month_year_basis,
     _not_one_fiscal_year,
@@ -38,7 +41,7 @@ from ._rule_parts import (
     _year_from_suffix,
     parse_year_token,
 )
-from .calendars import fiscal_year_of
+from .calendars import calendar_year_of, fiscal_year_of
 from .config import MonthNumber, WranglerConfig
 from .spec import Kind, Spec
 from .types import Anchor, Basis, Grain
@@ -312,6 +315,17 @@ _TD_TAIL = (
     rf"(?:\s+(?:of|for|in)\s+{_YEAR}|-{_YEAR}(?![-/.]\d)|\s+{_YEAR}|'\d{{2}}(?!\d)"
     rf"|\s+(?:{_PAST}\s+{_TD_UNIT_WORD}|ly|py))"
 )
+#: "2024 MTD may differ" -- but "2024 MTD May sales" is the month.
+_MAY_THE_VERB = (
+    r"may\s+(?!(?:sales|revenues?|profits?|data|figures|numbers|results|vs|versus|by|for|and)\b)"
+    r"[a-z]"
+)
+#: What may follow a month's: "March MTD 2024", "March YTD last year". Only a year, and one
+#: that says which: "March MTD last month" is two periods, "March YTD 2024-25" two years.
+_TD_MONTH_TAIL = (
+    rf"(?:(?:\s+(?:(?:of|for|in)\s+)?|-)(?:{_MARKED_YEAR}(?![-/.]?\d)|{_YEAR_NOT_A_COUNT})"
+    rf"|\s*'\d{{2}}(?![-/.]?\d)|\s+(?:{_PAST}\s+year|ly|py))"
+)
 #: The month a YTD runs to, and the words that lead to it: "YTD through March 2024". Not
 #: "to", which joins two dates: a rule here would also claim "compare YTD to March", which is
 #: two periods, and leave the 15 off "YTD to March 15". So "YTD to March" is joined as a
@@ -343,6 +357,8 @@ _TD_NOT_A_DAY = rf"(?!{_TD_DAY}(?!{_TD_A_FIGURE}){_TD_DAY_ENDS})"
 #: "March MTD", "March 2024 QTD": the month before a shorter to-date, as before a YTD.
 _TD_MQTD = r"(?:[mq][.-]?t[.-]?d\b)"
 _TD_YTD = r"(?:y[.-]?t[.-]?d|year[\s-]*to[\s-]*date)"
+#: The words before the to-date that end one: the "December FY24" of "December FY24 MTD".
+_TD_LAST = re.compile(rf"[\s-]+(?:{_TD_YTD}|{_TD_MQTD})\s*$", re.IGNORECASE)
 
 #: Which to-date a phrase names: the letter of its abbreviation, or the unit spelt out.
 _TD_WHICH = re.compile(
@@ -377,6 +393,8 @@ def _p_to_date(text: str, cfg: WranglerConfig) -> Spec | None:
     the basis was dropped; "2024-YTD" ran from 2024 to today; "YTD last year" and
     "YTD through March 2024" were two dates each; "this year so far" was the whole year.
     """
+    # One blank for a run of them: the searches below would try a long run from every blank.
+    text = " ".join(text.split())
     low = text.lower()
     which = _TD_WHICH.search(low)
     unit = Grain.YEAR if which is None else _TD_UNITS[next(g for g in which.groups() if g)]
@@ -391,7 +409,12 @@ def _p_to_date(text: str, cfg: WranglerConfig) -> Spec | None:
         else Basis.CALENDAR if _TD_CALENDAR.search(low) else None
     )
     month = find_month(low)
-    year, basis = _year_from_suffix(text, cfg)
+    # The year may be on either side: "December FY24 MTD", "December MTD FY24". REGRESSION:
+    # one before the to-date was dropped, and "December FY23 YTD" was the last December's.
+    dated = text if month is None else _TD_LAST.sub("", text)
+    if cfg.effective_year_basis is not Basis.FISCAL and _PLAIN_SPLIT.search(dated):
+        dated = text  # "March 2024-25 YTD": two calendar years, and the first is the month's
+    year, basis = _year_from_suffix(dated, cfg)
     lead = re.match(rf"\s*((?:19|20)\d{{2}}|{_MARKED_YEAR})[\s-]+(?=[ymq])", text, re.I)
     if year is None and lead is not None:
         # "2024 YTD": the year first, as a column heading puts it.
@@ -400,6 +423,13 @@ def _p_to_date(text: str, cfg: WranglerConfig) -> Spec | None:
         written = _TD_MONTH_YEAR.search(text)  # "March 2024 YTD", "YTD Mar-24"
         if written is not None:
             year = _pivot_year(written.group(1), cfg)
+    year_said = _YEAR_TAIL_RE.search(dated) or lead
+    if month is not None and year is not None and year_said is not None and (
+        _month_year_basis(year_said.group(1)) is Basis.FISCAL
+    ):
+        # The December of FY24 is in 2023; that of a plain 2024 is in 2024, whatever year a
+        # year is by default. REGRESSION: "YTD December FY24" ran to the December of 2024.
+        year = calendar_year_of(month, year, cfg.fiscal)
     basis = stated or basis
     if month is not None:
         # Year may still be unstated ("YTD March"); resolve() picks the most recent March.

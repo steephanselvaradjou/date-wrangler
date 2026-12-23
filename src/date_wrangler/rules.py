@@ -89,9 +89,11 @@ from ._rules_counted import (
     _p_week_span,
 )
 from ._rules_dates import (
+    _MAY_THE_VERB,
     _TD_BASIS,
     _TD_CORE,
     _TD_MONTH,
+    _TD_MONTH_TAIL,
     _TD_MQTD,
     _TD_NOT_A_DAY,
     _TD_NOT_A_DAY_LED,
@@ -155,6 +157,7 @@ from ._rules_relative import (
     _NTH_STRICT,
     _TOMORROW,
     _UNITS_BACK,
+    _UNITS_BACK_END,
     _YESTERDAY,
     _p_day_keyword,
     _p_decline,
@@ -299,6 +302,8 @@ RULES: tuple[Rule, ...] = (
         "ytd_period",
         rf"\b(?:(?:{_TD_PAST}\s+)?(?:{_TD_BASIS}[\s-]*)?{_TD_YTD}\s+"
         rf"(?:{_TD_UNTIL}\s+{_TD_MONTH}\b{_TD_NOT_A_DAY_LED}|{_TD_MONTH}\b{_TD_NOT_A_DAY})"
+        # "March MTD 2024", "March YTD last year". REGRESSION: the year was dropped.
+        rf"|{_MONTH}\s+(?:{_TD_YTD}|{_TD_MQTD}){_TD_MONTH_TAIL}"
         rf"|{_TD_MONTH}\s+(?:{_TD_YTD}|{_TD_MQTD}))\b",
         _p_to_date,
     ),
@@ -307,7 +312,10 @@ RULES: tuple[Rule, ...] = (
         "year_ytd",
         rf"\b(?:(?:19|20)\d{{2}}|{_MARKED_YEAR})(?:\s+|-)(?:{_TD_YTD}"
         # Only with its end: "2024 MTD" alone names no month.
-        rf"|{_TD_MQTD}(?=[^\S\r\n]+(?:(?:to|{_TD_UNTIL})\s+)?(?:\d{{1,2}}(?:st|nd|rd|th)?\s+)?{_MONTH}\b))\b",
+        rf"|{_TD_MQTD}(?=[^\S\r\n]+(?:(?:to|{_TD_UNTIL})\s+)?"
+        # Nor before the verb "may", or a month with a year of its own.
+        rf"(?:(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\s+|(?!{_MAY_THE_VERB})){_MONTH}\b"
+        rf"(?!(?:\s+\d{{1,2}}(?:st|nd|rd|th)?)?\s*(?:,\s*)?\d{{4}})))\b",
         _p_to_date,
     ),
     # After to_date, so "year to date" and "last year to date" keep their YTD reading, and
@@ -579,7 +587,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "units_back",
-        rf"\b{_UNITS_BACK}\s+{_BACK_UNIT}\b(?!\s+(?:of|in)\b)",
+        rf"\b{_UNITS_BACK}\s+{_BACK_UNIT}\b{_UNITS_BACK_END}",
         _p_units_back,
     ),
     Rule(

@@ -10,11 +10,12 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date
 
 import pytest
 
-from date_wrangler import Basis, WranglerConfig, diagnose, parse, substitute
+from date_wrangler import Basis, FiscalCalendar, WranglerConfig, diagnose, parse, substitute
 
 TODAY = date(2025, 6, 15)  # a Sunday; the default fiscal year starts in April
 
@@ -67,6 +68,18 @@ def read(text: str, config: WranglerConfig | None = None) -> list[tuple[str, dat
         ("March MTD", date(2025, 3, 1), date(2025, 4, 1)),
         ("March 2024 QTD", date(2024, 1, 1), date(2024, 4, 1)),
         ("June MTD", date(2025, 6, 1), date(2025, 6, 16)),
+        ("MTD June 2025", date(2025, 6, 1), date(2025, 6, 16)),
+        # A year after the pair is theirs.
+        ("March MTD 2024", date(2024, 3, 1), date(2024, 4, 1)),
+        ("March YTD 2024", date(2024, 1, 1), date(2024, 4, 1)),
+        ("March MTD last year", date(2024, 3, 1), date(2024, 4, 1)),
+        ("December MTD last year", date(2024, 12, 1), date(2025, 1, 1)),
+        ("June MTD last year", date(2024, 6, 1), date(2024, 6, 16)),
+        ("March YTD last year", date(2024, 1, 1), date(2024, 4, 1)),
+        # A fiscal year's December is in the calendar year before it.
+        ("December MTD FY24", date(2023, 12, 1), date(2024, 1, 1)),
+        ("YTD December FY24", date(2023, 4, 1), date(2024, 1, 1)),
+        ("March MTD FY24", date(2024, 3, 1), date(2024, 4, 1)),
         # A day later this month is this year's, as the month itself is.
         ("YTD to 30 June", date(2025, 1, 1), date(2025, 7, 1)),
         ("YTD through June 30", date(2025, 1, 1), date(2025, 7, 1)),
@@ -77,6 +90,118 @@ def read(text: str, config: WranglerConfig | None = None) -> list[tuple[str, dat
 )
 def test_a_to_date_runs_to_the_end_written_with_it(text, start, end):
     assert read(text) == [(text, start, end)]
+
+
+@pytest.mark.parametrize(
+    "text,found",
+    [
+        # A year on either side of the to-date is its month's.
+        ("December FY24 MTD", [("December FY24 MTD", date(2023, 12, 1), date(2024, 1, 1))]),
+        ("December FY23 YTD", [("December FY23 YTD", date(2022, 4, 1), date(2023, 1, 1))]),
+        ("December of 2023 MTD", [("December of 2023 MTD", date(2023, 12, 1), date(2024, 1, 1))]),
+        ("March YTD LY", [("March YTD LY", date(2024, 1, 1), date(2024, 4, 1))]),
+        ("March MTD 2024 sales", [("March MTD 2024", date(2024, 3, 1), date(2024, 4, 1))]),
+        ("March MTD 2024: 120", [("March MTD 2024", date(2024, 3, 1), date(2024, 4, 1))]),
+        ("March MTD 2024 rose", [("March MTD 2024", date(2024, 3, 1), date(2024, 4, 1))]),
+        ("March MTD 2024 onwards", [("March MTD 2024 onwards", date(2024, 3, 1), None)]),
+        ("March MTD 2024 & April MTD 2023", [
+            ("March MTD 2024", date(2024, 3, 1), date(2024, 4, 1)),
+            ("April MTD 2023", date(2023, 4, 1), date(2023, 5, 1)),
+        ]),
+        # Two calendar years after a month: the first is its own, as before.
+        ("March 2024-25 YTD", [("March 2024-25 YTD", date(2024, 1, 1), date(2024, 4, 1))]),
+        ("Dec 2023/24 MTD", [("Dec 2023/24 MTD", date(2023, 12, 1), date(2024, 1, 1))]),
+        # What does not name one year is not taken for it.
+        ("March MTD last month", [
+            ("March MTD", date(2025, 3, 1), date(2025, 4, 1)),
+            ("last month", date(2025, 5, 1), date(2025, 6, 1)),
+        ]),
+        ("March YTD last quarter", [
+            ("March YTD", date(2025, 1, 1), date(2025, 4, 1)),
+            ("last quarter", date(2025, 1, 1), date(2025, 4, 1)),
+        ]),
+        ("March YTD 2024-25", [
+            ("March YTD", date(2025, 1, 1), date(2025, 4, 1)),
+            ("2024-25", date(2024, 1, 1), date(2026, 1, 1)),
+        ]),
+        ("March YTD 2024-03-31", [
+            ("March YTD", date(2025, 1, 1), date(2025, 4, 1)),
+            ("2024-03-31", date(2024, 3, 31), date(2024, 4, 1)),
+        ]),
+        ("March YTD 1999 customers", [("March YTD", date(2025, 1, 1), date(2025, 4, 1))]),
+        ("March MTD 2000 units", [("March MTD", date(2025, 3, 1), date(2025, 4, 1))]),
+        # "May" the month, and "may" the verb.
+        ("2024 MTD May sales", [("2024 MTD May", date(2024, 5, 1), date(2024, 6, 1))]),
+        ("2024 MTD 1 May we", [("2024 MTD 1 May", date(2024, 5, 1), date(2024, 5, 2))]),
+        ("2024 MTD may differ", [("MTD", date(2025, 6, 1), date(2025, 6, 16))]),
+        # Which May the year left over means is not known, so it is not this year's.
+        ("2024 MTD May orders", [("MTD", date(2025, 6, 1), date(2025, 6, 16))]),
+        # Quarters of a year, whatever is measured in it; not a count of customers.
+        ("Q1 and 2 2024 sales", [
+            ("Q1", date(2024, 1, 1), date(2024, 4, 1)),
+            ("2 2024", date(2024, 4, 1), date(2024, 7, 1)),
+        ]),
+        ("Q1 and 2 2000 customers churned", [("Q1", date(2025, 1, 1), date(2025, 4, 1))]),
+    ],
+)
+def test_what_is_written_beside_a_month_to_date_is_its_year_or_left_alone(text, found):
+    assert read(text) == found
+
+
+@pytest.mark.parametrize("month", ["March", "December"])
+@pytest.mark.parametrize("basis", list(Basis))
+@pytest.mark.parametrize("start_month", [1, 4, 7, 10])
+@pytest.mark.parametrize("today", [date(2026, 10, 8), date(2026, 5, 20), date(2026, 1, 2)])
+def test_a_finished_month_to_date_last_year_is_that_month_last_year(
+    month, basis, start_month, today
+):
+    config = WranglerConfig(fiscal=FiscalCalendar(start_month=start_month), year_basis=basis)
+    (whole,) = parse(f"{month} last year", today=today, config=config)
+    for text in (f"{month} MTD last year", f"{month} last year MTD"):
+        (found,) = parse(text, today=today, config=config)
+        assert (found.start, found.end) == (whole.start, whole.end), text
+
+
+@pytest.mark.parametrize("text", [
+    "March MTD 2024 orders",
+    "March YTD 2000 customers",
+    "March MTD 2024 report",
+    "March MTD 2024 = 5",
+])
+def test_a_number_that_may_be_the_year_of_a_month_to_date_is_flagged(text):
+    (found, *_), notes = diagnose(text, today=TODAY)
+    assert found.confidence == 0.5
+    assert len(notes) == 1 and "but not" in notes[0].reason
+
+
+@pytest.mark.parametrize("head,tail", [
+    ("2024 MTD March", "x"),
+    ("2024 MTD 5 March", "x"),
+    ("March MTD", "2024 x"),
+    ("March FY24", "MTD"),
+])
+def test_a_long_run_of_blanks_beside_a_month_to_date_takes_linear_time(head, tail):
+    parse("2024 MTD March", today=TODAY)
+    start = time.perf_counter()
+    parse(head + " " * 16_000 + tail, today=TODAY)
+    assert time.perf_counter() - start < 2.0
+
+
+@pytest.mark.parametrize(
+    "text,start,end",
+    [
+        # A plain year is the month's own, whatever a year is by default ...
+        ("YTD as of March 2024", date(2023, 7, 1), date(2024, 4, 1)),
+        ("YTD to December 2024", date(2024, 7, 1), date(2025, 1, 1)),
+        ("December MTD 2024", date(2024, 12, 1), date(2025, 1, 1)),
+        # ... and a fiscal one is the year the month is in.
+        ("YTD December 2024-25", date(2024, 7, 1), date(2025, 1, 1)),
+    ],
+)
+def test_a_month_to_date_keeps_a_plain_year_on_a_fiscal_basis(text, start, end):
+    config = WranglerConfig(fiscal=FiscalCalendar(start_month=7), year_basis=Basis.FISCAL)
+    (found,) = parse(text, today=TODAY, config=config)
+    assert (found.start, found.end) == (start, end)
 
 
 @pytest.mark.parametrize(
@@ -109,6 +234,9 @@ def test_a_to_date_runs_to_the_end_written_with_it(text, start, end):
         ("sales MTD may differ", ["MTD"]),
         ("last MTD to March", ["last MTD", "March"]),
         ("last QTD to May", ["last QTD to May"]),
+        ("2024 MTD may differ", ["MTD"]),
+        ("2024 MTD to March 2025", ["MTD to March 2025"]),
+        ("MTD June and May", ["MTD June", "May"]),
         ("2024 MTD\nMarch 15", ["MTD", "March 15"]),
         # An end it cannot have, and one on the next line.
         ("last month to date 15 March", ["last month to date", "15 March"]),
@@ -287,8 +415,9 @@ def test_the_month_in_progress_named_after_a_to_date_adds_nothing(ytd):
     assert [m[1:] for m in read(f"{ytd} June")] == [m[1:] for m in read(ytd)]
 
 
-def test_a_month_that_is_not_in_the_last_to_date_is_flagged():
-    found, diags = diagnose("last MTD March", today=TODAY)
+@pytest.mark.parametrize("text", ["last MTD March", "LMTD March"])
+def test_a_month_that_is_not_in_the_last_to_date_is_flagged(text):
+    found, diags = diagnose(text, today=TODAY)
     assert [m.confidence for m in found] == [0.5] and "'March'" in diags[0].reason
 
 
@@ -313,14 +442,20 @@ def test_the_second_last_month_is_the_month_before_last(text, start, end):
         ("she finished second last month", "last month"),
         ("placed next to last month's report", "last month"),
         ("from the 2nd to last week", "last week"),
+        ("we came second to last year's champion", "last year"),
+        ("placed second to last year", "last year"),
     ],
 )
 def test_a_word_beside_last_month_is_not_always_a_count(text, read_as):
     assert [t for t, _, _ in read(text)] == [read_as]
 
 
-def test_the_second_last_friday_of_nothing_is_flagged():
-    found, diags = diagnose("the second last Friday", today=TODAY)
+@pytest.mark.parametrize(
+    "text",
+    ["the second last Friday", "the second last month-end", "we were the second last year"],
+)
+def test_a_count_back_that_may_be_something_else_is_flagged(text):
+    found, diags = diagnose(text, today=TODAY)
     assert [m.confidence for m in found] == [0.5] and len(diags) == 1
 
 
@@ -355,6 +490,8 @@ def test_a_list_of_quarters_with_the_q_said_once(text):
 
 def test_a_number_after_a_quarter_needs_a_year_to_be_one():
     assert [t for t, _, _ in read("Q2 and 3 people")] == ["Q2"]
+    assert [t for t, _, _ in read("Q1 and 2 2000 customers churned")] == ["Q1"]
+    assert [s.year for _, s, _ in read("Q1 and 2 2024")] == [2024, 2024]
 
 
 @pytest.mark.parametrize("unit,first", [("week", date(2024, 4, 8)), ("month", date(2024, 5, 1))])
@@ -374,6 +511,21 @@ def test_weeks_two_and_three_of_a_month():
 def test_dates_already_written_after_an_anchored_period_are_not_written_again():
     """REGRESSION: "the quarter before" is a date only beside the Q1 it counts from, and the
     Q1's own brackets came between them, so every pass added another pair."""
-    once = substitute("Q1 vs the quarter before", today=TODAY, keep_text=True)
-    assert once.count("(") == 2
-    assert substitute(once, today=TODAY, keep_text=True) == once
+    for text, dates in [("Q1 vs the quarter before", 2), ("week 2, 3 and 4 of May", 3)]:
+        once = substitute(text, today=TODAY, keep_text=True)
+        assert once.count("(") == dates
+        assert substitute(once, today=TODAY, keep_text=True) == once
+
+
+def test_the_month_before_counts_from_the_end_of_a_dated_to_date():
+    found = read("2024 MTD to March vs the month before")
+    assert [s for _, s, _ in found] == [date(2024, 3, 1), date(2024, 2, 1)]
+
+
+def test_a_long_run_of_blanks_before_a_to_date_costs_no_more_than_its_length():
+    """REGRESSION: 4,000 blanks in "March    YTD" took over ten seconds."""
+    parse("March YTD", today=TODAY)
+    began = time.perf_counter()
+    for to_date in ("YTD", "MTD", "QTD"):
+        parse("March" + " " * 8000 + to_date, today=TODAY)
+    assert time.perf_counter() - began < 2

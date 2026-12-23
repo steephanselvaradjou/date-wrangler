@@ -439,12 +439,17 @@ _NTH_TAIL = re.compile(
 
 #: "last MTD March", when last month was not March: the month is left unread.
 _ENDS_IN_LAST_TO_DATE = re.compile(
-    r"^(?:the\s+)?(?:last|previous|prior|ly|py|l[mq]td)\b.*\b(?:l?[mqw]td)\s*$", re.IGNORECASE
+    r"^(?:the\s+)?(?:l[mq]td|(?:last|previous|prior|ly|py)\b.*\b[mqw]td)\s*$", re.IGNORECASE
 )
 _THEN_A_MONTH = re.compile(
     rf"^\s+(?:(?:to|through|until|till|ending)\s+)?(?!may\s+[a-z])(?:{alt(MONTH_NAMES)})\b",
     re.IGNORECASE,
 )
+#: "March MTD 2024 orders": the month's year, or a count of orders?
+_ENDS_IN_MONTH_TO_DATE = re.compile(
+    rf"\b(?:{alt(MONTH_NAMES)})\s+(?:[ymq]\W?t\W?d\.?|year[\s-]*to[\s-]*date)$", re.IGNORECASE
+)
+_THEN_A_YEAR = re.compile(r"^\.?\s+(?:19|20)\d{2}(?![-/.]?\d)(?!\w)")
 #: "the second last Friday", with nothing it is counted in: of the month, or before last?
 _ORDINAL_THEN = re.compile(r"\bthe\s+(?:second|third|fourth|fifth)[\s-]+$", re.IGNORECASE)
 

@@ -35,8 +35,13 @@ The full notes for each release, with examples, are on the
     March 2025, and the second was this year's.
   - `MTD to March` is March and `QTD to March` its quarter. They ran to March 2026.
   - `2024 MTD to March` is March 2024 and `last QTD March` last quarter's; both dropped the
-    March. `March MTD` is March. `last MTD March`, in June, names a month that was not last
-    month, and is flagged at 0.5 rather than read without it.
+    March. `March MTD` is March, and `March YTD 2024` is of 2024, which was dropped.
+    Where the number may be a count, as in `March MTD 2024 orders`, it is left out and the
+    reading flagged at 0.5.
+    `YTD December FY24` and `December FY24 YTD` end in December 2023, inside FY24; they
+    were a year late, and `December FY23 YTD` was too, its year dropped. `last MTD March`,
+    in June, names a month that was not last month, and is flagged at 0.5 rather than read
+    without it.
   - `before YTD to March`, `since QTD to 15 March`: the word before is kept, as it is in
     `before YTD March`. It was dropped.
 - **Changes answers.** `the 2nd last Monday of June`, `the second to last day of the month`,
@@ -49,8 +54,9 @@ The full notes for each release, with examples, are on the
   "3 of FY25" was the 3rd of April. The same for `Q2 and 3 of FY25`, `FY25 week 2 and 3`
   and `week 2 and 3 of June`.
 - **Changes answers.** `the second last month` and `second to last quarter` are the month and
-  quarter before last. They were last month, and a span. `the second last Friday`, which may
-  be of the month or the one before last, is flagged at 0.5.
+  quarter before last, at 0.8. They were last month, and a span. `the second last Friday`,
+  which may be of the month or the one before last, is flagged at 0.5. `she came second last
+  month` is still last month.
 - **Changes answers.** `Q1 vs Q1 2024` and `YTD to March vs YTD to March 2024` compare this
   year's with 2024's. Both sides were 2024. `Q1 vs Q1 FY25` compares two fiscal quarters.
   `Q1 vs Q1 2024 and Q2 vs Q2 2024` is two such pairs, and `Q1 and Q2 vs Q1 2024` is this
@@ -58,6 +64,8 @@ The full notes for each release, with examples, are on the
   is compared with: `YTD to March vs 2024` is this year's, as `YTD March vs 2024` is.
 - `substitute(keep_text=True)` run again on `Q1 vs the quarter before` adds nothing. It wrote
   the dates of "the quarter before" once more on every pass.
+- A long run of blanks between a month and YTD no longer slows parsing: 4,000 of them took
+  over ten seconds.
 
 ## 2.7.0 — 2026-12-22
 

@@ -15,6 +15,7 @@ from .arith import DateRangeOverflow
 from .calendars import (
     add_business_days,
     add_months,
+    calendar_year_of,
     day_range,
     fiscal_month_range,
     fiscal_year_of,
@@ -174,12 +175,6 @@ def _basis_for(spec: Spec, cfg: WranglerConfig) -> Basis:
     return cfg.effective_year_basis
 
 
-def _calendar_year_of(month: int, fiscal_label: int, cfg: WranglerConfig) -> int:
-    """The calendar year ``month`` falls in within fiscal year ``fiscal_label``."""
-    start = fiscal_year_start(fiscal_label, cfg.fiscal)
-    return start.year + (1 if month < start.month else 0)
-
-
 def _default_year(today: date, cfg: WranglerConfig, basis: Basis) -> int:
     """The year a bare period belongs to: the fiscal one in progress, not today.year."""
     if basis is Basis.FISCAL:
@@ -196,7 +191,7 @@ def _month_year(month: int, today: date, cfg: WranglerConfig, basis: Basis) -> i
     the calendar year, so "January" and "Q4" fell a year apart on a fiscal basis.
     """
     if basis is Basis.FISCAL:
-        return _calendar_year_of(month, fiscal_year_of(today, cfg.fiscal), cfg)
+        return calendar_year_of(month, fiscal_year_of(today, cfg.fiscal), cfg.fiscal)
     return today.year
 
 
@@ -731,7 +726,7 @@ def _resolve_core(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
         # "meeting on March 3" states no year: the year in progress, on year_basis.
         year = spec.year if spec.year is not None else _month_year(spec.month, today, cfg, basis)
         if spec.basis is Basis.FISCAL and spec.year is not None:
-            year = _calendar_year_of(spec.month, spec.year, cfg)
+            year = calendar_year_of(spec.month, spec.year, cfg.fiscal)
         return day_range(date(year, spec.month, spec.day))
 
     if spec.kind is Kind.ABS_MONTH:
@@ -979,6 +974,10 @@ def _resolve_to_date(spec: Spec, today: date, cfg: WranglerConfig, basis: Basis)
     if spec.month is not None:
         # With no year, the most recent March that has actually finished.
         year = spec.year
+        if spec.year_offset:
+            # "March MTD last year": this year's, moved back by the offset. The year is the
+            # one "March last year" goes by.
+            year = _month_year(spec.month, today, cfg, basis)
         if year is None and spec.direction < 0 and unit is Grain.YEAR:
             # "last YTD March", "YTD March last year": last year's. REGRESSION: "last" was
             # read and then not used, so it was this year's.

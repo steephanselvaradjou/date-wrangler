@@ -16,6 +16,7 @@ from ._rule_parts import (
     _DIRWORD,
     _FY_WORD,
     _FY_YEAR,
+    _LISTED_ALONE,
     _MONTH,
     _NUM,
     _SEP,
@@ -366,9 +367,6 @@ def _counted_in(
 
 #: After a fiscal year a list may leave the unit out, "FY25 week 2 and 3", if nothing it
 #: could count follows: "FY25 week 2 and 3 people" is one week.
-_LISTED_ALONE = (
-    r"(?=\s*(?:$|[\n\r;)\]?!]|[.,](?!\d))|\s+(?:vs|versus|v/s|against|compared)\b)"
-)
 _FY_WEEK_LIST = rf"\s*(?:week|wk){_WEEK_LIST}{_LISTED_ALONE}"
 _FY_MONTH_LIST = rf"\s*(?:month|mth){_MONTH_LIST}{_LISTED_ALONE}"
 #: "week 2 and 3 of June": a month has five weeks at most, and "the 3rd of June" is how its

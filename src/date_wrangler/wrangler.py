@@ -366,7 +366,8 @@ def _annotate(
     annotated = {_to_bare(lo, removed) for lo, _ in removed}
     inserts: list[tuple[int, str]] = []
     for match in found:
-        hi = match.span[1]
+        # "week 2," takes its comma, and the brackets went before it.
+        hi = match.span[1] - (len(match.text) - len(match.text.rstrip(" \t,")))
         if hi in annotated or match.confidence < min_confidence:
             continue
         dates = render(match.range)

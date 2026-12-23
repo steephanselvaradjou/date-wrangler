@@ -26,6 +26,7 @@ from ._rule_parts import (
     _THE_YEAR,
     _UNIT,
     _YEAR,
+    _YEAR_NOT_A_COUNT,
     _YEAR_SUFFIX,
     Parts,
     _basis_of,
@@ -120,8 +121,9 @@ _QUARTER_LIST = (
     rf"{_QWORD}\s*[1-4]\b(?:\s*,\s*[1-4]\b)*\s*(?:,\s*)?(?:and\s+|or\s+|&\s*)[1-4]\b"
 )
 _QUARTERS_OF = (
-    rf"(?:\s*{_MARKED_YEAR}|\s+(?:of\s+)?(?:{_THE_YEAR})?(?:{_MARKED_YEAR}|{_BARE_YEAR})"
-    rf"|\s+of\s+{_REL_YEAR})(?![-/.]?\d)"
+    rf"(?:\s*{_MARKED_YEAR}|\s+of\s+(?:{_THE_YEAR})?(?:{_MARKED_YEAR}|{_BARE_YEAR})"
+    # Not a count: "Q1 and 2 2000 customers churned".
+    rf"|\s+{_YEAR_NOT_A_COUNT}|\s+of\s+{_REL_YEAR})(?![-/.]?\d)"
 )
 
 
