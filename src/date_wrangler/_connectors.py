@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from .spec import Kind, Spec
 from .types import Mod
 from .vocab import (
+    BUSINESS_DAYS,
     MONTH_NAMES,
     UNIT_WORDS,
     WEEKDAY_NAMES,
@@ -212,19 +213,22 @@ _COUNT_WORD = r"(?:a|an|\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten
 #: "two weeks from Friday" counts on from Friday; it does not start there. A duration
 #: ahead of "from" leaves the word for the safety net, which flags the phrase as partial.
 _DURATION_FROM = re.compile(
-    rf"\b{_COUNT_WORD}\s+(?:day|week|fortnight|month|quarter|half|year)s?\s+from\s+$",
+    rf"\b{_COUNT_WORD}\s+(?:(?:day|week|fortnight|month|quarter|half|year)s?|{BUSINESS_DAYS})"
+    r"\s+from\s+$",
     re.IGNORECASE,
 )
 #: "two weeks from 1 April", "two weeks following 1 April", "two weeks past 1 April": the
 #: date moved on by the count. REGRESSION: the count was dropped, and the answer was the
-#: date itself.
+#: date itself. "5 business days from 3 March" steps over weekends and holidays. REGRESSION:
+#: it was everything from the 3rd on.
 _COUNT_ON = re.compile(
-    rf"\b({_COUNT_WORD})\s+({alt(UNIT_WORDS)})\s+(?:from|following|past)\s+$", re.IGNORECASE
+    rf"\b({_COUNT_WORD})\s+({alt(UNIT_WORDS)}|{BUSINESS_DAYS})\s+(?:from|following|past)\s+$",
+    re.IGNORECASE,
 )
 #: "1 April 2024 + 2 weeks", "15 March 2024 minus 3 days", "March 2024 plus a year". Not
 #: a bare "-": "1 April - 15 April" is a span.
 _PLUS_COUNT = re.compile(
-    rf"^\s*(plus|\+|minus)\s*({_COUNT_WORD})\s+({alt(UNIT_WORDS)})\b", re.IGNORECASE
+    rf"^\s*(plus|\+|minus)\s*({_COUNT_WORD})\s+({alt(UNIT_WORDS)}|{BUSINESS_DAYS})\b", re.IGNORECASE
 )
 _PLUS_STARTS = frozenset("+pPmM")
 _COUNT_ON_HINT = re.compile(r"(?:from|following|past)\s+$", re.IGNORECASE)

@@ -48,7 +48,6 @@ from ._rule_parts import (
     parse_year_token,
 )
 from ._rules_counted import (
-    _BIZ,
     _COUNTED_IN,
     _EDGE_BIZ,
     _EDGE_DIR,
@@ -118,9 +117,23 @@ from ._rules_dates import (
     _p_weekday,
     _p_weekday_of_week,
 )
+from ._rules_idioms import (
+    _AGE_BOUND,
+    _BUT_ONE,
+    _DAY_BEFORE_LAST,
+    _HALF_COMMA,
+    _HALF_LIST,
+    _YEAR_THEN_LIST,
+    _p_age_bound,
+    _p_but_one,
+    _p_day_before_last,
+    _p_half_list,
+    _p_year_then_list,
+)
 from ._rules_periods import (
     _AY_WORD,
     _BASIS_TAG,
+    _COMMAS_OF,
     _ENDING_AT,
     _H_FY,
     _NOT_ENDING,
@@ -131,6 +144,7 @@ from ._rules_periods import (
     _PART_ALT,
     _PART_TARGET,
     _QH,
+    _QUARTER_COMMAS,
     _QUARTER_LIST,
     _QUARTERS_OF,
     _p_ago,
@@ -181,6 +195,7 @@ from ._rules_relative import (
     _p_within,
 )
 from .vocab import (
+    BUSINESS_DAYS as _BIZ,
     DECADE_WORDS,
     WEEKDAY_NAMES,
     alt,
@@ -192,6 +207,14 @@ __all__ = ["Rule", "RULES", "parse_year_token"]
 # ---------------------------------------------------------------------------
 # The table. Order is priority: specific before general.
 # ---------------------------------------------------------------------------
+
+#: "day 3 of 2024", "day number 3", "day #3": a lookbehind each, of a fixed width.
+_AFTER_DAY = "|".join(
+    rf"(?<=\b{lead})" for lead in (
+        r"day\s", r"days\s", r"day\s\s", r"day-", r"day:\s", r"day\s#", r"day\snumber\s",
+        r"day\sno\s", r"day\sno\.\s", r"day\snum\s",
+    )
+)  # fmt: skip
 
 RULES: tuple[Rule, ...] = (
     # No trailing \b: an ISO timestamp runs the date straight into the time with a "T",
@@ -272,6 +295,8 @@ RULES: tuple[Rule, ...] = (
         rf"\b(?:1[0-2]|[1-9])\s*m\s*(?:{_MARKED_YEAR}|(?:19|20)\d{{2}}\b|'?\d{{2}}(?!\d))(?!\w)",
         _p_months_of_year,
     ),
+    # "2025 Q2 and 3": ahead of the rule that takes "2025 Q2" and leaves the 3.
+    Rule("year_then_list", rf"\b(?:{_YEAR_THEN_LIST})", _p_year_then_list),
     # Ahead of the year, quarter and half rules, which start at the same place and would
     # each take one piece: "FY24" out of "FY24 Q3", "2024" out of "2024-Q3", "Q3" out of
     # "Q3'24". (?!\w) rather than \b, because "Q3'24" ends on a digit after a quote.
@@ -393,6 +418,10 @@ RULES: tuple[Rule, ...] = (
         rf"\b(?:the\s+)?(?:{_PART_ALT}){_OF}{_PART_TARGET}\b",
         _p_part_of,
     ),
+    # Ahead of weekend, relative and weekday_rel, which take "last month" and "the weekend"
+    # and leave the rest.
+    Rule("but_one", rf"\b{_BUT_ONE}", _p_but_one),
+    Rule("day_before_last", rf"\b(?:the\s+)?{_DAY_BEFORE_LAST}", _p_day_before_last),
     Rule("weekend", rf"\b(?:(?:this|{_DIRWORD})\s+)?(?:weekend|wknd)\b", _p_weekend),
     Rule(
         "in_future",
@@ -526,6 +555,10 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "nth_of",
         r"\b" + "".join(rf"(?<!{w} )" for w in ("week", "weeks", "wk", "month", "months", "mth"))
+        # Nor a plain number of a year, "3 of FY25", unless "day" is before it. REGRESSION: "In
+        # Q2, 3 of 2024" had the 3rd of January in it.
+        + rf"(?:{_AFTER_DAY}|(?!\d{{1,2}}\s+of\s+(?:the\s+)?"
+        + rf"(?:{_YEAR_WORD}{_SEP}'?\d|(?:19|20)\d{{2}}\b)))"
         + rf"(?:the\s+)?{_ORD}\s+of\s+{_PART_TARGET}\b",
         _p_nth_of,
     ),
@@ -539,6 +572,7 @@ RULES: tuple[Rule, ...] = (
     _from_tokens("month_ordinal_word"),
     # Before "fiscal_month": both open with a bare number, and "3 months ago" would
     # otherwise read as "the 3rd month".
+    Rule("age_bound", rf"\b{_AGE_BOUND}\b", _p_age_bound),
     Rule("ago", rf"\b{_COUNT}\s+{_UNIT}\s+(?:{_AGO_WORDS})\b", _p_ago),
     # Singular "month" only: an ordinal position is "the third month", never "months".
     Rule(
@@ -648,7 +682,16 @@ RULES: tuple[Rule, ...] = (
         _p_weekday_of_week,
     ),
     Rule("weekday_rel", rf"\b(?:{_DIRWORD}|this)\s+{alt(WEEKDAY_NAMES)}\b", _p_weekday),
-    Rule("quarter_list", rf"\b{_QUARTER_LIST}{_QUARTERS_OF}\b", _p_quarter_list),
+    Rule(
+        "quarter_list",
+        rf"\b(?:{_QUARTER_LIST}{_QUARTERS_OF}|{_QUARTER_COMMAS}{_COMMAS_OF})\b",
+        _p_quarter_list,
+    ),
+    Rule(
+        "half_list",
+        rf"\b(?:{_HALF_LIST}{_QUARTERS_OF}|{_HALF_COMMA}{_COMMAS_OF})\b",
+        _p_half_list,
+    ),
     Rule(
         "quarter",
         # "Q1-end 2024" is Q1 2024, as "year-end 2024" is the year. REGRESSION: it was a

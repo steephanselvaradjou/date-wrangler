@@ -280,16 +280,23 @@ def _alike_but_for_the_year(
             sides.append([[raws[k + 1]]])
         else:
             sides[-1].append([raws[k + 1]])
+    # The first period with a year of each name, looked up rather than compared pair by pair:
+    # "over 3 days ago over 3 days ago ..." is a comparison of thousands.
+    dated: dict[tuple[Spec, ...], tuple[int, list[_Raw]]] = {}
+    for period in (period for side in sides for period in side):
+        if any(r.spec.year is not None for r in period):
+            dated.setdefault(tuple(_yearless(period)), (len(dated), period))
     alike: set[int] = set()
+    if not dated:
+        return alike
     for side in sides:
         members = [r for period in side for r in period]
         if any(r.spec.year is not None for r in members):
             continue
-        twin = next(
-            (t for other in sides for t in other for p in side if _twins(p, t)), None
-        )
-        if twin is None:
+        found = [dated[key] for key in (tuple(_yearless(p)) for p in side) if key in dated]
+        if not found:
             continue
+        twin = min(found, key=lambda first: first[0])[1]
         alike.update(id(r) for r in members)
         basis = next((r.spec.basis for r in twin if r.spec.basis is not None), None)
         for r in members:
@@ -425,9 +432,14 @@ def _counted_on(raw: _Raw, text: str, floor: int) -> _Raw | None:
     count = 1 if count_word.lower() in ("a", "an") else word_to_int(count_word)
     if count is None:
         return None
+    # A unit that is not one is a business day's: the patterns take nothing else.
+    name = UNIT_WORDS.get(unit_word.lower())
+    if name is None and not _names_a_day(spec):
+        return None  # "March 2024 + 3 business days": from which day of it?
     n = count * UNIT_SCALE.get(unit_word.lower(), 1) * (-1 if sign.lower() == "minus" else 1)
-    unit = Grain[UNIT_WORDS[unit_word.lower()]]
-    return _Raw(raw.rule, spec.with_(shift=(n, unit)), start, end)
+    unit = Grain.DAY if name is None else Grain[name]
+    moved = spec.with_(shift=(n, unit), business=name is None)
+    return _Raw(raw.rule, moved, start, end)
 
 
 def _apply_modifier(raw: _Raw, text: str, floor: int = 0) -> _Raw:

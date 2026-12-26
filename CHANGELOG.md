@@ -62,6 +62,45 @@ The full notes for each release, with examples, are on the
   `Q1 vs Q1 2024 and Q2 vs Q2 2024` is two such pairs, and `Q1 and Q2 vs Q1 2024` is this
   year's two. `Q1 vs Q2 2024` still shares the year. A year to date never takes the year it
   is compared with: `YTD to March vs 2024` is this year's, as `YTD March vs 2024` is.
+- **Changes answers.** Words that make a period another one are read with it. They were
+  dropped, most at full confidence. The examples are as of Wednesday 18 June 2025.
+  - `the weekend before last` is 7 and 8 June, not the weekend to come; `the Friday before
+    last`, `the Friday after next` and `the weekend after next` too.
+  - `last month but one`, `last quarter but two`, `last Friday but one`, `the next to last
+    month`: April for the first and the last. They were May.
+  - `more than 30 days ago` is everything before 19 May, and `less than 30 days ago`
+    everything after it; `at least`, `at most`, `no more than` and `just over` as well. Each
+    was the one day. They are measured to the day: `more than 3 months ago` is before 18
+    March. "More than" bounds the date at the start of a line, or after a word for something
+    done once: `orders placed more than 30 days ago`. `10% more than a year ago` is still
+    compared with last year.
+  - `5 business days from March 3` is 10 March; it was everything from the 3rd on.
+    `14 March 2025 + 3 business days` is 19 March; it was the 14th.
+  - `H1 and 2 of 2024`, `Q2, 3 of FY25`, `FY25 Q2 and 3`, `2025 week 2 and 3`: each half,
+    quarter or week. The last number was a day, or dropped. `3 of 2024` is no longer the 3rd
+    of January; `day 3 of FY25` is still its third day.
+- **Changes answers.** A count from something that was not read is refused, with the reason:
+  `2 days before the launch`, `3 weeks after delivery`, `a year after the merger`. Each was
+  counted from today, at full confidence. `6 months before`, with nothing after it, is as it
+  was.
+- **Changes answers.** Where such words are seen but not read, the answer is flagged at 0.5:
+  - some of a period's days: `Mondays in March`, `weekdays last week`, and `every Monday in
+    March`, which is still March. `every day in March` is not flagged.
+  - what is left out: `everything but March`, `last month except Monday`. `2026 except Q1`
+    is 2026, and 2026's Q1, both flagged; it was this year's Q1, the 2026 dropped.
+    `2025 excluding VAT` leaves out no days, and is not flagged.
+  - a limit that may mean two things: `we sold more than a year ago`, `more than 2 weeks
+    from now`; and `the weekend of the wedding`, `within 2 weeks after the launch`,
+    `within 2 weeks after 1 April`.
+  - a count of which one number was read: `2 to 3 weeks ago` is still 3 weeks ago, and
+    `twenty-five days ago` still 5 days ago. Both were at full confidence.
+  - days read as the last of them: `the 2 weeks from 1 April`, `the 3 days before 1
+    April`.
+  - `last fortnight but one`, `last FY but one`, `we closed every ticket last week but one`.
+- `1 month before 30 March 2025` is 28 February. It was nothing.
+- Two long texts no longer slow parsing: a list of small numbers, `1, 2, 1, 2, ...`, which
+  took over a second for 2,000 characters, and `over 3 days ago` many times over, which took
+  25 seconds for 32,000.
 - `substitute(keep_text=True)` run again on `Q1 vs the quarter before` adds nothing. It wrote
   the dates of "the quarter before" once more on every pass.
 - A long run of blanks between a month and YTD no longer slows parsing: 4,000 of them took

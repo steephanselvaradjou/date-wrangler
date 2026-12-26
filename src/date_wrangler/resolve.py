@@ -443,6 +443,11 @@ def _resolve_named(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
                 # "3 business days before 15 March": working days, stepping over weekends
                 # and holidays. Only from one day -- a period has no single day to count from.
                 base = day_range(add_business_days(first, n, cfg.weekend, cfg.holidays))
+            elif after - first == timedelta(days=1):
+                # One day stays one. REGRESSION: "1 month before 30 March" was nothing: the
+                # 30th and the 31st, its two ends, are both the 28th of February.
+                moved_day = day_range(_shift(first, unit, n))
+                base = DateRange(moved_day.start, moved_day.end, base.grain, base.basis)
             else:
                 moved = _shift(first, unit, n), _shift(after, unit, n)
                 base = DateRange(*moved, base.grain, base.basis)

@@ -587,8 +587,9 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Ranges | `Q1 to Q2`, `Jan–Mar`, `from April to September 2024`, `Nov to Feb` (wraps), `2024-03-15/2024-03-20`, `1-4-2018-31-5-2018`, `the years 2012 through 2014`, and a year written once at the end: `Jan-Mar 24`, `Nov-Feb 24` (November 2023 to February 2024). Two spans side by side each keep their own year: `Q1-Q3 2024 vs Q1-Q3 2025`, `compare Jan-Mar 2024 with Jan-Mar 2025` |
 | Up to today | `01/06/2018 to till date`, `from 01/06/2018 till date`, `April 2015 to till date`, `1st march 2018 to as on date`, `from 2012 to present`, `2012-present`, `1 June 2018 up till now`, `June 2018 till present`, `1 June 2018 to-date`, `as on date`, `as of now`. A `from` or `since` day with an end written after it ends there, not open-ended |
 | Open-ended | `since March`, `from Q1 onwards`, `up to March 2024`, `before 2024`, `after FY24`, `prior to 2012`, `pre-2012`, `pre 2012`, `post-2012`, `2012 and later`, `in or after 2012`, `starting 2012`, `beginning March 2024` (March onwards), `not later than March 2024`, `w.e.f. 1 April 2024`, and as a query writes them: `>= 2024-03-15` |
-| Counted from a date | `3 days before 15 March 2024`, `two weeks after 1 April`, `a year after March 2024`, `the day after 15 March`, `3 days earlier than 15 March 2024`, `1 April 2024 + 2 weeks`, `3 business days before 18 March 2024` |
-| Two back | `the month before last`, `the year before last`, `the week before last` |
+| Counted from a date | `3 days before 15 March 2024`, `two weeks after 1 April`, `a year after March 2024`, `the day after 15 March`, `3 days earlier than 15 March 2024`, `1 April 2024 + 2 weeks`, `3 business days before 18 March 2024`, `5 business days from 3 March` |
+| Longer or shorter ago | `more than 30 days ago` (everything before that day), `less than 3 months ago`, `at least a year ago`, `no more than 2 weeks ago` — measured to the day |
+| Two back | `the month before last`, `the year before last`, `the week before last`, `the weekend before last`, `the Friday before last`, `last month but one` |
 | The nearest month | `last March`, `this March`, `next March` |
 | Weekdays of a week | `Friday last week`, `last week Friday`, `last week's Fri`, `Fri. last week`, `Monday to Friday last week`, `Monday next` |
 | Decades | `the 1990s`, `the 1990's`, `the '90s`, `the 90s`, `the nineties`, `the early 1990s`, `mid-1990s`, `the late 90s` |
@@ -651,8 +652,8 @@ date, so these are left alone on purpose:
 | `cob` in lower case | corn, not close of business — `COB` is read |
 | `19th century` | centuries are unsupported, and guessing a day would be worse |
 | `Christmas`, `Diwali` | holidays need a locale and a calendar of their own |
-| `every Monday`, `every first Monday of the month` | recurrence is a different shape from a range — `diagnose` says so. `every Monday in March` is still March |
-| `within 30 days of the Effective Date` | a duration with no anchor to measure from |
+| `every Monday`, `every first Monday of the month` | recurrence is a different shape from a range — `diagnose` says so. `every Monday in March` is still March, flagged at 0.5 |
+| `within 30 days of the Effective Date`, `2 days before the launch` | a duration with no anchor to measure from |
 | `bake for 30 minutes` | durations and times of day are out of scope |
 | `summer 2024`, `last winter` | seasons fall in different months either side of the equator |
 | `the 2015–2016 season`, `academic year 2015-16`, `the 2015-16 NBA season`, `SY 2015-16`, `academic year start`, `the school year end 2024` | a name with months of its own, not the two years it spans — kept as a label. `2015–2016` on its own is still the years, and so is `2015-16 sales by season`. `AY 2015-16` is the assessment year, and is read |
@@ -689,7 +690,7 @@ Confidence is not a probability. There are five levels, each with a reason:
 | **0.9** | an all-numeric date that reads either way round — which number is the day is a setting (`date_order`) | `03/04/2024` | rewritten |
 | **0.8** | probably a date, but the same words can be a plain number or name | `2024`, `Monday`, `due on the 15th`, `1 and 15 March 2024` | rewritten |
 | **0.7** | the period is certain, but no year is written, so it is the year in progress — `YEAR_GUESSED` | `September`, `Q1`, `15 March`, `the first week of April` | rewritten |
-| **0.5** | flagged: part of the phrase was not read, or a span says less than it seems — `diagnose` gives the reason | `tomorrow morning`, `two weeks from Friday`, `Q1 to January`, `Monday, 15 March 2024` | left as typed |
+| **0.5** | flagged: part of the phrase was not read, or a span says less than it seems — `diagnose` gives the reason | `tomorrow morning`, `2 to 3 weeks ago`, `Q1 to January`, `Monday, 15 March 2024`, `Mondays in March`, `2025 except December` | left as typed |
 
 `min_confidence` defaults to **0.6**, which sits between the two lowest levels: everything
 is rewritten except what is flagged. Pass `0` to rewrite every match, `0.75` to leave a

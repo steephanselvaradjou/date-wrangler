@@ -62,6 +62,11 @@ CARDINALS: dict[str, int] = {
     "a": 1, "an": 1,
 }
 
+#: "business day", "working days", "trading day". Weekend and holidays come from config.
+BUSINESS_DAY_WORD = r"(?:business|working|trading|work|biz)"
+#: "business days", "working days", "biz days", "business-days", "workdays", "bus. days".
+BUSINESS_DAYS = rf"(?:{BUSINESS_DAY_WORD}[\s-]+days?|workdays?|bus\.\s*days?)"
+
 #: "a couple of weeks ago": two, as it is read in practice; "a few" stays vague. Kept out
 #: of CARDINALS, which open a dozen rules: in it, every word starting with "c" -- in every
 #: text -- became a place each of them had to be tried.

@@ -13,6 +13,7 @@ from ._rule_parts import (
     _BARE_YEAR,
     _BASIS_WORD,
     _COUNT,
+    _COUNTS_NOTHING,
     _CY_WORD,
     _DIRWORD,
     _FY_WORD,
@@ -125,12 +126,18 @@ _QUARTERS_OF = (
     # Not a count: "Q1 and 2 2000 customers churned".
     rf"|\s+{_YEAR_NOT_A_COUNT}|\s+of\s+{_REL_YEAR})(?![-/.]?\d)"
 )
+#: The same with only commas, "Q2, 3 of FY25", where "3 of FY25 hires" would count: so only
+#: where nothing that can be counted follows.
+_QUARTER_COMMAS = rf"{_QWORD}\s*[1-4]\b(?:\s*,\s*[1-4]\b)+"
+_COMMAS_OF = (
+    rf"\s+of\s+(?:{_THE_YEAR})?(?:{_MARKED_YEAR}|{_BARE_YEAR})(?![-/.]?\d){_COUNTS_NOTHING}"
+)
 
 
 def _p_quarter_list(text: str, cfg: WranglerConfig) -> Parts | None:
     """Each quarter of "Q2 and 3 of FY25", as "Q2 and Q3 of FY25" has them. REGRESSION: "3 of
     FY25" was the 3rd of April."""
-    listed = re.match(_QUARTER_LIST, text, re.IGNORECASE)
+    listed = re.match(rf"{_QUARTER_LIST}|{_QUARTER_COMMAS}", text, re.IGNORECASE)
     if listed is None:
         return None
     of = text[listed.end() :]

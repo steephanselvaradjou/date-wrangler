@@ -34,6 +34,8 @@ from .config import WranglerConfig
 from .spec import Kind, Spec
 from .types import Basis, Grain
 from .vocab import (
+    BUSINESS_DAY_WORD as _BIZ_WORD,
+    BUSINESS_DAYS as _BIZ,
     WEEKDAYS,
     ordinal_to_int,
     word_to_int,
@@ -535,10 +537,6 @@ def _p_week_bare(text: str, cfg: WranglerConfig) -> Spec | None:
     return _iso_week_of(m.group(2), cfg).with_(index=week)
 
 
-#: "business day", "working days", "trading day". Weekend and holidays come from config.
-_BIZ_WORD = r"(?:business|working|trading|work|biz)"
-#: "business days", "working days", "biz days", "business-days", "workdays", "bus. days".
-_BIZ = rf"(?:{_BIZ_WORD}[\s-]+days?|workdays?|bus\.\s*days?)"
 #: The business-day words before "day" in "the last business day of": "business day",
 #: "working day", "workday", "biz day", "bus. day".
 _EDGE_BIZ = rf"(?:{_BIZ_WORD}|bus\.)[\s-]*"

@@ -32,6 +32,7 @@ from ._connectors import (
     _Raw,
 )
 from ._linking import _apply_modifier, _unify
+from ._qualifiers import REACH, shares_its_lead, unread_beside
 from ._rules_dates import _TD_A_FIGURE, _TD_DAY_ENDS
 from .config import WranglerConfig
 from .normalize import Normalized
@@ -311,6 +312,15 @@ def _flag_unread_qualifiers(
         return matches
     spans = [m.span for m in matches]
     out: list[DateMatch] = []
+    lead = ""
+    shared = shares_its_lead(
+        [
+            norm.original[prev:lo]
+            for prev, (lo, _) in zip([0, *(end for _, end in spans)], spans, strict=False)
+        ],
+        norm.original,
+        [end for _, end in spans],
+    )
     for idx, m in enumerate(matches):
         lo, hi = m.span
         after = norm.original[hi : hi + 24]
@@ -346,7 +356,21 @@ def _flag_unread_qualifiers(
                 m.range.grain
             ):
                 dropped = unit
-        if dropped is None:
+        between = norm.original[prev_end:lo]
+        if not shared[idx]:
+            lead = between[-REACH:]
+        words = dropped.group(0).strip() if dropped is not None else None
+        if words is None:
+            words = unread_beside(
+                norm.original[lo:hi],
+                between[-REACH:],
+                norm.original[hi : hi + REACH],
+                lead=lead,
+                day_before=matches[idx - 1].text if idx and not between.strip() else None,
+                then_a_date=idx + 1 < len(spans)
+                and not norm.original[hi : spans[idx + 1][0]].strip(),
+            )
+        if words is None:
             out.append(m)
             continue
         if diags is not None:
@@ -355,7 +379,7 @@ def _flag_unread_qualifiers(
                     norm.original[lo:hi],
                     m.span,
                     "partial",
-                    f"read {norm.original[lo:hi]!r} but not {dropped.group(0).strip()!r}, "
+                    f"read {norm.original[lo:hi]!r} but not {words!r}, "
                     "which changes the period",
                 )
             )

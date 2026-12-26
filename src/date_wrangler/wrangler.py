@@ -41,6 +41,7 @@ from ._prefilter import (
     _scan_pattern,
     _scanner,
 )
+from ._qualifiers import counts_from_something_unread, years_from_what_is_beside
 from ._scanning import (
     _MAX_CONFIGS as _MAX_CONFIGS,
     _MAX_READINGS as _MAX_READINGS,
@@ -150,13 +151,18 @@ def parse(
     links = _demote_lists(_link_kinds(raws, body))
     _to_dates_with_an_end(raws, links, body, day, config)
     _month_years_at_the_end(raws, links, body, config)
+    years_from_what_is_beside(
+        raws, body, lambda raw: _passes_strictness(raw, body, config, raw.start, raw.end)
+    )
     _propagate_year(raws, links)
     moved_back = _periods_moved_back(raws, links, body)
     anchors = _anchors(raws, links, body, day, config, moved_back)
     raws_ok = []
     for idx, raw in enumerate(raws):
-        if raw.rule == "unit_before" and idx not in anchors:
-            # "the year before the merger": before what, it does not say.
+        if (raw.rule == "unit_before" and idx not in anchors) or counts_from_something_unread(
+            raw, body
+        ):
+            # "the year before the merger", "2 days before the launch": a date not given.
             if diagnostics is not None:
                 diagnostics.append(
                     Diagnostic(
@@ -235,6 +241,9 @@ def parse(
     i = 0
     while i < len(raws):
         if i not in kept:
+            if not raws_ok[i]:
+                # "3 weeks after last month": the "after" is the count's, not last month's.
+                floor = max(floor, raws[i].end)
             i += 1
             continue
         j = i

@@ -493,7 +493,11 @@ _UNITS_BACK = (
     rf"(?:{_NOT_A_RANKING}the\s+{_NTH_BACK}[\s-]+last"
     rf"|{_NOT_FROM}{_NOT_A_RANKING}the\s+{_NTH_BACK}[\s-]+to[\s-]+last"
     rf"|{_NTH_BACK}(?:-last|-to-last)"
-    rf"|(?<![^\n]){_NTH_BACK}\s+(?:to\s+)?last)"
+    rf"|(?<![^\n]){_NTH_BACK}\s+(?:to\s+)?last"
+    # "put it next to last month" is beside it, but "sales for next to last month" is not.
+    rf"|{_NOT_A_RANKING}the\s+next[\s-]+to[\s-]+last|next-to-last"
+    r"|(?:(?<=\bfor\s)|(?<=\bin\s)|(?<=\bof\s)|(?<=\bduring\s))next\s+to\s+last"
+    r"|(?<![^\n])next\s+to\s+last(?=\s+\w+\s*(?:$|\n)))"
 )
 #: Not "the second last week of June", counted in June; nor "the second last month-end", a
 #: day or two of it; nor "second to last year's winner".
@@ -504,13 +508,14 @@ _UNITS_BACK_CONFIDENCE = 0.8
 
 def _p_units_back(text: str, cfg: WranglerConfig) -> Spec | None:
     """"the second last month", "third-last quarter": the month before last, and the quarter
-    before that. REGRESSION: "the second last month" was last month."""
+    before that; "the next to last month" too. REGRESSION: each was last month."""
     m = re.match(
-        rf"\s*(?:the\s+)?(?P<nth>{_NTH_BACK})\b.*?(?P<unit>{_BACK_UNIT})$", text, re.IGNORECASE
+        rf"\s*(?:the\s+)?(?P<nth>{_NTH_BACK}|next)\b.*?(?P<unit>{_BACK_UNIT})$", text, re.IGNORECASE
     )
     if not m:
         return None
-    count, unit = ordinal_to_int(m.group("nth").lower()), _unit_of(m.group("unit"))
+    word, unit = m.group("nth").lower(), _unit_of(m.group("unit"))
+    count = 2 if word == "next" else ordinal_to_int(word)
     if count is None or unit is None:
         return None
     return Spec(
