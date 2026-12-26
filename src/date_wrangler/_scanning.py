@@ -487,18 +487,25 @@ def _joined(prev: _Raw, raw: _Raw, text: str, cfg: WranglerConfig) -> _Raw | Non
     return None
 
 
-#: Between a year counted from this one and a period of it: "last year's Q1".
-_YEARS_OWN = re.compile(r"^'s\s+$", re.IGNORECASE)
+#: Between a year counted from this one and a period of it: "last year's Q1". Never over a
+#: line's end, which parts them: "Plans for last year", and under it "Q1 targets".
+_YEARS_OWN = re.compile(r"^'s[ \t]+$", re.IGNORECASE)
+_BLANKS = re.compile(r"^[ \t]+$")
 #: Between a period and "two years ago": "Q1 two years ago", "Q1 of the year before last".
-_THEN_YEARS_AGO = re.compile(r"^\s+(?:of\s+)?$", re.IGNORECASE)
-#: Before "last year Q1", words that take the year alone: "compared to last year Q1 is up".
+_THEN_YEARS_AGO = re.compile(r"^[ \t]+(?:of[ \t]+)?$", re.IGNORECASE)
+#: Before "last year Q1", words that take the year alone: "compared to last year Q1 is up",
+#: "in the past year Q1 was our best".
 _TAKES_THE_YEAR = re.compile(
-    r"\b(?:to|with|vs\.?|versus|than|over|from|against|on|unlike|like|since|until|till|before|"
-    r"after|by)\s+(?:the\s+)?$",
+    r"\b(?:the|to|with|vs\.?|versus|than|over|from|against|on|unlike|like|since|until|till|"
+    r"before|after|by)\s+$",
     re.IGNORECASE,
 )
+_THE_OR_PAST = re.compile(r"(?:the|past)\b", re.IGNORECASE)
 #: "last year's march on the capital" is a protest.
 _A_MARCH = re.compile(r"march\s+(?:on|against|for|through|past)\b")
+#: Before "march" or "may" in small letters, a word that makes it the month: "in march two
+#: years ago", but not "they began to march two years ago".
+_IN_A_MONTH = re.compile(r"\b(?:in|during|since|of|for|until|till)\s+$", re.IGNORECASE)
 
 
 def _with_a_year_from_now(prev: _Raw, raw: _Raw, gap: str, text: str) -> _Raw | None:
@@ -507,25 +514,40 @@ def _with_a_year_from_now(prev: _Raw, raw: _Raw, gap: str, text: str) -> _Raw | 
 
     REGRESSION: they were two, so "last year's Q1" was all of last year, at full confidence,
     and this year's Q1.
+
+    With no "'s", only a quarter or a half: "Last year May joined us" is somebody's name, or
+    a verb, as often as a month.
     """
-    if (year := _year_from_now(prev.spec)) is not None and _takes_a_year_from_now(raw, text):
-        own = _YEARS_OWN.match(gap) is not None and _A_MARCH.match(text, raw.start) is None
-        beside = (
-            gap.isspace() and _is_a_label(raw, text)
-            and _TAKES_THE_YEAR.search(text[max(0, prev.start - 16) : prev.start]) is None
-        )
-        if own or beside:
-            return _Raw("year_first", _in_a_year(raw.spec, *year), prev.start, raw.end)
-    elif (
-        raw.rule in ("ago", "unit_before_last")
-        and (year := _year_from_now(raw.spec)) is not None
-        and _takes_a_year_from_now(prev, text)
-        and _THEN_YEARS_AGO.match(gap)
-        # "a year earlier" counts from whatever was named before it, not from today.
-        and text[prev.end : raw.end].lower().endswith(("ago", "last"))
+    if prev.spec.kind in (Kind.RELATIVE, Kind.THIS_PERIOD):
+        year = _year_from_now(prev.spec)
+        if year is None:
+            return None
+        if _YEARS_OWN.match(gap):
+            joins = _takes_a_year_from_now(raw, text) and not _A_MARCH.match(text, raw.start)
+        else:
+            joins = (
+                _BLANKS.match(gap) is not None
+                and raw.spec.kind in (Kind.ABS_QUARTER, Kind.ABS_HALF)
+                and _takes_a_year(raw.spec)
+                and not _THE_OR_PAST.match(text, prev.start)
+                and not _TAKES_THE_YEAR.search(text[max(0, prev.start - 16) : prev.start])
+            )
+        if not joins:
+            return None
+        return _Raw("year_first", _in_a_year(raw.spec, *year), prev.start, raw.end)
+    if raw.rule not in ("ago", "unit_before_last") or not _THEN_YEARS_AGO.match(gap):
+        return None
+    # "a year earlier" counts from whatever was named before it, not from today.
+    if not text[raw.start : raw.end].lower().endswith(("ago", "last")):
+        return None
+    year = _year_from_now(raw.spec)
+    if year is None or not (
+        _IN_A_MONTH.search(text[max(0, prev.start - 16) : prev.start])
+        if text[prev.start : prev.end] in ("march", "may")
+        else _takes_a_year_from_now(prev, text)
     ):
-        return _Raw("label_year", _in_a_year(prev.spec, *year), prev.start, raw.end)
-    return None
+        return None
+    return _Raw("label_year", _in_a_year(prev.spec, *year), prev.start, raw.end)
 
 
 def _in_a_year(spec: Spec, offset: int, basis: Basis | None) -> Spec:

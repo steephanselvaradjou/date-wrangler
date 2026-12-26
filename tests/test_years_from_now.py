@@ -81,6 +81,7 @@ def test_the_fiscal_year_travels_with_it():
     [
         # The one that ended then, as "November to January 2025" is; it may be the next one.
         ("November to January last year", "2024-11-01", "2025-02-01", 0.7),
+        ("November to December to January last year", "2024-11-01", "2025-02-01", 0.7),
         ("November to January next year", "2026-11-01", "2027-02-01", 0.7),
         # Written first, it is where the span begins.
         ("last year's November to January", "2025-11-01", "2026-02-01", 1.0),
@@ -111,8 +112,82 @@ def test_where_the_others_keep_their_own_year(text, starts):
 
 
 @pytest.mark.parametrize(
-    "text", ["last year's march on the capital", "we may two years ago", "Q1 last 2 years",
-             "Q1 vs a year ago"],
+    ("text", "same"),
+    [
+        ("Q1 2024 vs Q1 the previous year", "Q1 2024 vs Q1 2023"),
+        ("March 2024 vs March of the preceding year", "March 2024 vs March 2023"),
+        ("Q1 2024 and Q2 the previous year", "Q1 2024 and Q2 2023"),
+        ("Q1 2024 vs previous year's Q1", "Q1 2024 vs Q1 2023"),
+        ("compare March 2022 with previous year's March", "compare March 2022 with March 2021"),
+        ("Q1 and Q2 2024 vs Q1 and Q2 the previous year", "Q1 and Q2 2024 vs Q1 and Q2 2023"),
+        ("Q1 2024 vs Q1 the following year", "Q1 2024 vs Q1 2025"),
+        ("Q1 2024 to Q3 the following year", "Q1 2024 to Q3 2025"),
+        ("FY24 vs prior year's Q4", "FY24 vs Q4 FY23"),
+        ("Q1 2024 vs Q1 last year", "Q1 2024 vs Q1 2025"),  # last year's, beside any other
+        ("Q1 the previous year", "Q1 2025"),  # with none named, from this one
+    ],
+)
+def test_the_previous_year_counts_from_the_year_named(text, same):
+    assert read(text) == read(same)
+
+
+@pytest.mark.parametrize(
+    ("text", "start", "end"),
+    [
+        ("Q1 2024 to Q3 last year", "2024-01-01", "2025-10-01"),
+        ("1 March 2024 to 5 May last year", "2024-03-01", "2025-05-06"),
+        ("2022 to Q3 last year", "2022-01-01", "2025-10-01"),
+        ("Q3 2025 to Q1 this year", "2025-07-01", "2026-04-01"),
+        ("last year's Q1 to Q3 2025", "2025-01-01", "2025-10-01"),
+    ],
+)
+def test_a_span_may_run_from_a_written_year_to_a_counted_one(text, start, end):
+    assert [r[:2] for r in read(text)] == [(start, end)]
+
+
+@pytest.mark.parametrize(
+    ("today", "start"), [(date(2026, 12, 26), "2026-11-01"), (date(2026, 6, 18), "2025-11-01")]
+)
+def test_this_year_says_no_more_than_no_year_over_the_years_end(today, start):
+    (m,) = parse("November to January this year", today=today)
+    assert (str(m.start), m.confidence) == (start, 0.7)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Revenue for Q1\n\nTwo years ago we started", "Sales last year\nQ1: 500",
+        "Plans for last year\n\nQ1 targets are new", "In the past year Q1 was our best",
+        "during the last year Q3 lagged",
+    ],
 )  # fmt: skip
-def test_words_that_only_look_like_a_period_and_its_year(text):
-    assert all(end[:4] > start[:4] or start[:4] == "2026" for start, end, _ in read(text))
+def test_a_year_and_a_period_that_are_two_things(text):
+    assert len(read(text)) == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "year"),
+    [
+        ("Last year May joined us", 2025), ("next year May be better", 2027),
+        ("They raised money a year ago May we ask how much?", 2025),
+        ("We saw the troops march a year ago", 2025),
+        ("Protesters began to march two years ago", 2024),
+        ("we may two years ago", 2024), ("last year's march on the capital", 2025),
+    ],
+)  # fmt: skip
+def test_may_and_march_the_verbs_leave_the_year_whole(text, year):
+    assert (f"{year}-01-01", f"{year + 1}-01-01", 1.0) in read(text)
+
+
+def test_march_in_small_letters_is_the_month_where_a_word_says_so():
+    assert read("sales in march two years ago") == read("sales in March 2024")
+
+
+def test_the_year_before_a_period_stays_flagged():
+    """The quarter a year before, or the twelve months before it."""
+    assert [r[2] for r in read("revenue in the year before Q1")] == [0.5]
+
+
+def test_a_run_of_years_and_a_year_ago_are_not_the_periods_year():
+    assert len(read("Q1 last 2 years")) == 2
+    assert read("Q1 vs a year ago")[0][:2] == ("2026-01-01", "2026-04-01")

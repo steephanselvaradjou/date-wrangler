@@ -31,7 +31,7 @@ from ._connectors import (
     Diagnostic,
     _Raw,
 )
-from ._linking import _apply_modifier, _unify, names_a_year
+from ._linking import _apply_modifier, _unify, names_another_year
 from ._qualifiers import REACH, shares_its_lead, unread_beside
 from ._rules_dates import _TD_A_FIGURE, _TD_DAY_ENDS
 from .config import WranglerConfig
@@ -555,7 +555,7 @@ def _latest_begun(
     January", asked in June 2026, is the November to come, whose 16th is a Monday."""
     if a.is_relative or b.is_relative or ra.start is None or ra.start <= day:
         return None
-    if names_a_year(a) or names_a_year(b):
+    if names_another_year(a) or names_another_year(b):
         return None
     back = _a_year_back(a, day, cfg)
     if back is None or back.start is None or rb.end is None or back.start >= rb.end:
@@ -612,7 +612,7 @@ def _merge(
         return None
 
     begun: DateRange | None = None
-    either_year = False
+    either_year = went_back = False
     # The far end must finish strictly after the near end begins. Testing only for
     # "ends before it starts" misses adjacency: in "Q2 to Q1" the end of Q1 is exactly
     # the start of Q2, giving an empty range that quietly matches no rows.
@@ -633,11 +633,15 @@ def _merge(
         # June 2026, began in November 2025. REGRESSION: the end always moved on, so "15
         # March to 20 April" on an April year, asked in December, was next spring's.
         near, far = ra.start, rb.end
-        if ends is None:
+        # "November to January last year" is the one that ended last year, as with a year
+        # written. It may be the one that began then; "last year's November" says so.
+        either_year = sb.year_offset is not None and a.rule != "year_first"
+        if ends is None and a.rule != "year_first":
             begun = _latest_begun(sa, sb, ra, rb, day, cfg)
             ra = begun or ra
+            went_back = begun is not None
         b_year = None
-        if begun is None and not names_a_year(b.spec) and not _no_such_end(sa, sb):
+        if begun is None and not names_another_year(b.spec) and not _no_such_end(sa, sb):
             b_year = sb.year if sb.year is not None else default_year_for(sb, day, cfg)
         if b_year is not None:
             try:
@@ -646,13 +650,10 @@ def _merge(
                 retried = None
             if retried is not None and retried.end is not None and retried.end > near:
                 rb = retried
-        elif begun is None and not names_a_year(a.spec) and not _no_such_end(sa, sb):
+        elif begun is None and not names_another_year(a.spec) and not _no_such_end(sa, sb):
             retried = _a_year_back(sa, day, cfg)
             if retried is not None and retried.start is not None and far > retried.start:
-                ra = retried
-                # "November to January last year": the one that ended last year, as with a
-                # year written. It may be the one that began then.
-                either_year = sb.year_offset is not None
+                ra, went_back = retried, True
         if ra.start is not None and rb.end is not None and rb.end <= ra.start:
             if diags is not None:
                 diags.append(
@@ -674,7 +675,10 @@ def _merge(
             rm = resolve(sm, day, cfg)
         except UnresolvableSpec:
             rm = None
-        if begun is not None and rm is not None and rm.start is not None and rm.start > day:
+        if (
+            went_back and rm is not None and rm.start is not None
+            and rb.end is not None and rm.start >= rb.end
+        ):
             rm = _a_year_back(sm, day, cfg)  # "November to December to January"
         if rm is None or (
             ra.start is not None

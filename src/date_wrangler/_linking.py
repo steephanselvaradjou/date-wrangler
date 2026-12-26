@@ -219,6 +219,7 @@ def _propagate_year(raws: list[_Raw], links: list[str | None], text: str) -> Non
     in "Jan-Mar 2024 vs Jan-Mar 2025" and "Q1-Q3 2024 vs Q1-Q3 2025" the first span's start
     took the 2025, and the span fell apart into two dates.
     """
+    _years_from_the_one_named(raws, links, text)
     if "and" not in links and "list" not in links and "compare" not in links:
         return
     _share_a_year_from_now(raws, links, text)
@@ -236,6 +237,43 @@ def _propagate_year(raws: list[_Raw], links: list[str | None], text: str) -> Non
 def names_a_year(spec: Spec) -> bool:
     """Whether ``spec`` says which year it is in: "Q1 2024", or "Q1 last year"."""
     return spec.year is not None or spec.year_offset is not None
+
+
+def names_another_year(spec: Spec) -> bool:
+    """The same, but for "this year", which says no more than leaving the year out does."""
+    return spec.year is not None or bool(spec.year_offset)
+
+
+#: A year that counts from the one named beside it, where "last year" counts from today.
+_FROM_THE_ONE_NAMED = re.compile(
+    r"\b(?:previous|prior|preceding|following)\s+(?:\w+\s+)?(?:year|[fc]\.?y)\b", re.IGNORECASE
+)
+
+
+def _years_from_the_one_named(
+    raws: list[_Raw], links: list[str | None], text: str
+) -> None:
+    """Count "the previous year" from the year written beside it: "Q1 2024 vs Q1 the previous
+    year" is 2024 and 2023, and "Q1 2024 vs previous year's Q1" too. "Q1 last year" is last
+    year's beside any other. REGRESSION: "Q1 last year vs Q1 2024" was 2023 and 2024."""
+    if not any(r.spec.year_offset for r in raws):
+        return
+    for lo, hi in _runs(links, lambda k: k is not None):
+        run = raws[lo : hi + 1]
+        # The year written before it, or else the first after.
+        named = next((r.spec for r in run if r.spec.year is not None), None)
+        if named is None:
+            continue
+        for r in run:
+            spec = r.spec
+            if spec.year is not None:
+                named = spec
+            elif (
+                spec.year_offset and not spec.is_relative
+                and _FROM_THE_ONE_NAMED.search(text[r.start : r.end])
+            ):
+                basis = spec.basis if spec.basis is not None else named.basis
+                r.spec = spec.with_(year=named.year, basis=basis)
 
 
 def _share_a_year_from_now(raws: list[_Raw], links: list[str | None], text: str) -> None:
@@ -280,7 +318,10 @@ def _share_a_year_from_now(raws: list[_Raw], links: list[str | None], text: str)
             continue
         for r in taking:
             basis = r.spec.basis if r.spec.basis is not None else source.spec.basis
-            r.spec = r.spec.with_(year_offset=source.spec.year_offset, basis=basis)
+            # With the year it counts from, where that is written: "the previous year".
+            r.spec = r.spec.with_(
+                year=source.spec.year, year_offset=source.spec.year_offset, basis=basis
+            )
 
 
 def _iso_weeks_together(raws: list[_Raw], links: list[str | None]) -> None:
@@ -442,9 +483,9 @@ def _unify(a: Spec, b: Spec, *, year_first: bool = False) -> tuple[Spec, Spec]:
     """
     a_dated, b_dated = _is_dated_month(a), _is_dated_month(b)
     if not a.is_relative and not b.is_relative:
-        if a.year is None and b.year is not None:
+        if b.year is not None and not names_a_year(a):
             a = a.with_(year=b.year)
-        elif b.year is None and a.year is not None:
+        elif a.year is not None and not names_a_year(b):
             b = b.with_(year=a.year)
         if b.year_offset is not None and not names_a_year(a):
             a = a.with_(year_offset=b.year_offset)

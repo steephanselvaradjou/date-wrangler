@@ -35,7 +35,8 @@ The full notes for each release, with examples, are on the
   quarter. **Changes answers:** each was the whole year at full confidence, with this year's
   Q1 beside it.
 - `Q1 last year vs Q1 2024` compares 2025 with 2024. **Changes answers:** the first took both
-  years, and was 2023's at full confidence.
+  years, and was 2023's at full confidence. `Q1 2024 vs Q1 the previous year` is still 2024
+  and 2023. `Q1 2024 to Q3 last year` ends in 2025; it ended in 2024.
 - A Kelvin sign for the `k` of `week` before a date, as in `week of last Monday`, no longer
   raises `KeyError`.
 - The first call in a process is several times faster. On one laptop `last month` took

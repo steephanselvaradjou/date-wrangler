@@ -485,6 +485,8 @@ with the period beside it, `Q1 last year` or `last year's Q1`, and with the rest
 or span: `January and March last year`, `Q1 to Q3 last year`, `last year's Q1 and Q3`. Not
 over a `vs`: in `Q2 vs Q1 last year` the Q2 is this year's, at 0.7. `November to January last
 year` is the one that ended last year, at 0.7, since it may be the one that began then.
+`The previous year` counts from a year written beside it: `Q1 2024 vs Q1 the previous year`
+is 2024 and 2023, where `Q1 last year` is last year's beside any other.
 
 ```python
 parse("Q1 2024")                           # January to March 2024
