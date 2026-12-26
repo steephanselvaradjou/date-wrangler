@@ -45,7 +45,7 @@ def test_a_run_of_days_with_a_year():
 
 
 def test_a_run_across_two_months_is_still_a_range():
-    assert bounds("March 1 to 15 April") == (date(2027, 3, 1), date(2027, 4, 16))
+    assert bounds("March 1 to 15 April") == (date(2026, 3, 1), date(2026, 4, 16))
 
 
 def test_impossible_runs_are_refused():

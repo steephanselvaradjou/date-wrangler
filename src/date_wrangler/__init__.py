@@ -18,6 +18,7 @@ from .config import (
     DateOrder,
     FiscalCalendar,
     MonthNumber,
+    WeekNumbering,
     WranglerConfig,
     YearLabel,
 )
@@ -42,6 +43,7 @@ __all__ = [
     "FiscalCalendar",
     "DateOrder",
     "MonthNumber",
+    "WeekNumbering",
     "YearLabel",
     "DEFAULT_CONFIG",
     # Parsing

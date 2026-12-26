@@ -253,8 +253,10 @@ def test_range_endpoints_share_one_basis():
 
 
 def test_ranges_wrap_across_a_year_boundary():
+    """November to February sits inside the April year in progress, so it is that year's.
+    Q4 to Q1 crosses into the next, so it is the latest one begun."""
     assert rng("Nov to Feb") == (date(2025, 11, 1), date(2026, 3, 1))
-    assert rng("Q4 to Q1") == (date(2026, 1, 1), date(2026, 7, 1))
+    assert rng("Q4 to Q1") == (date(2025, 1, 1), date(2025, 7, 1))
 
 
 def test_between_is_consumed_into_the_match():
@@ -655,7 +657,9 @@ def test_q1_and_q1_of_year_agree_by_default():
 
 def test_prefilter_never_hides_a_match():
     """The fast reject path must not be able to drop something the scanner would find."""
-    from date_wrangler.wrangler import _SCANNER, _might_hold_a_date
+    from reference_scanner import scanner
+
+    from date_wrangler.wrangler import _might_hold_a_date
 
     texts = (
         "Q1", "march", "last week", "ytd", "2024-01-01", "h1", "first quarter",
@@ -663,15 +667,13 @@ def test_prefilter_never_hides_a_match():
         "15-Mar-2024", "a fortnight ago", "the 15th", "in 3 days", "TTM",
     )
     for text in texts:
-        if _SCANNER.search(text):
+        if scanner().search(text):
             assert _might_hold_a_date(text), f"prefilter would drop {text!r}"
 
 
 def test_every_rule_opens_with_a_word_boundary():
-    """The scanner checks \\b once, ahead of the whole alternation, instead of once per rule
-    at every position -- about a third of scanning time. That is only the same pattern if
-    every rule opens with \\b itself; one that did not would silently stop matching
-    anywhere a boundary is absent."""
+    """The rules are tried only where a word starts or ends. One that did not open with \\b
+    would silently stop matching anywhere a boundary is absent."""
     from date_wrangler.rules import RULES
 
     for rule in RULES:
@@ -694,41 +696,6 @@ def test_rules_without_a_pattern_are_exactly_the_ones_the_token_reader_returns()
     assert {r.name for r in RULES if r.pattern is None} == returned
 
 
-def test_the_factored_scanner_finds_exactly_what_the_rules_do():
-    """Belt and braces for the above: the shared \\b and each rule's first-character guard
-    change speed, never matches. Checked against the rules as written, over every phrase
-    the format catalogue, the snapshot and the real requests hold."""
-    import re
-    import sys
-    from pathlib import Path
-
-    from date_wrangler.rules import RULES
-    from date_wrangler.wrangler import _SCANNER, _SCANNER_CS
-
-    sys.path.insert(0, str(Path(__file__).parent))
-    import test_formats
-    import test_snapshot
-
-    plain = re.compile(
-        "|".join(f"(?P<{r.name}>{r.pattern})" for r in RULES if r.pattern is not None),
-        re.IGNORECASE,
-    )
-    texts = [
-        "sales for Q1 FY25 compared with last year", "since March 2024", "2024-03-15T14:30Z",
-        "the first week of April", "1-15 March", "six months to June 2024", "Q3'24 and 2024-Q3",
-        "on or before 31 March", "this year and Q1", "week 42, 2026", "5 business days ago",
-        "no date here at all", "a 2h drive and 3 days to March", "٢٠٢٤-03-15", "MARCH 2024",
-    ]
-    texts += [p for _, _, _, cases in test_formats.SECTIONS for p, _ in cases]
-    texts += test_formats._bank_lines() + test_snapshot.PHRASES
-    for text in texts:
-        want = [(m.span(), m.lastgroup) for m in plain.finditer(text)]
-        assert [(m.span(), m.lastgroup) for m in _SCANNER.finditer(text)] == want, text
-        if text.isascii():
-            low = text.lower()
-            assert [(m.span(), m.lastgroup) for m in _SCANNER_CS.finditer(low)] == want, text
-
-
 def test_trying_each_rule_where_it_can_open_finds_what_the_scanner_does():
     """The rules tried one by one, only where a word opens the way each can, find what the
     one alternation finds, rule for rule and place for place. A rule's openings are worked
@@ -737,10 +704,12 @@ def test_trying_each_rule_where_it_can_open_finds_what_the_scanner_does():
     import sys
     from pathlib import Path
 
+    from date_wrangler._prefilter import _lowered
     from date_wrangler.normalize import normalize
-    from date_wrangler.wrangler import _SCANNER_CS, _next_rule
+    from date_wrangler.wrangler import _next_rule
 
     sys.path.insert(0, str(Path(__file__).parent))
+    import reference_scanner
     import test_formats
     import test_join_sweep
     import test_snapshot
@@ -749,11 +718,10 @@ def test_trying_each_rule_where_it_can_open_finds_what_the_scanner_does():
     texts += test_formats._bank_lines() + test_snapshot.PHRASES
     texts += [c[0] for c in test_join_sweep._cases()]
     texts += ["the 2h drive", "pre-2012", ">= 2024-03-15", "w.e.f. 1 April 2024", "-", "1"]
-    for text in texts:
-        low = normalize(text).text.lower()
-        if not low.isascii():
-            continue
-        want = [(m.start(), m.end(), m.lastgroup) for m in _SCANNER_CS.finditer(low)]
+    texts += [normalize(text).text for text in texts]
+    for text in dict.fromkeys(texts):
+        low = _lowered(text)
+        want = reference_scanner.matches(text)
         got, pos = [], 0
         while (hit := _next_rule(low, pos, len(low) + 1)) is not None:
             got.append(hit)
@@ -762,8 +730,8 @@ def test_trying_each_rule_where_it_can_open_finds_what_the_scanner_does():
 
 
 def test_stopping_at_a_month_name_date_changes_no_match():
-    """_scan's last branch, _hop, only lets the scanner stop at a date the token reader
-    takes instead of working through it. Held to the plain scanner taking turns with the
+    """A hop only lets the scanner stop at a date the token reader takes instead of
+    working through it. Held to the plain scanner taking turns with the
     reader -- what _scan did without it -- over every phrase the catalogue, the snapshot,
     the join sweep and the real requests hold, on both bases."""
     import sys
@@ -772,8 +740,6 @@ def test_stopping_at_a_month_name_date_changes_no_match():
     from date_wrangler.tokens import Reader
     from date_wrangler.wrangler import (
         _ORDER,
-        _SCANNER,
-        _SCANNER_CS,
         Diagnostic,
         _Raw,
         _read_match,
@@ -781,16 +747,17 @@ def test_stopping_at_a_month_name_date_changes_no_match():
     )
 
     sys.path.insert(0, str(Path(__file__).parent))
+    import reference_scanner
     import test_formats
     import test_join_sweep
     import test_snapshot
 
     def plain(text: str, cfg: WranglerConfig, diags: list[Diagnostic]) -> list[_Raw]:
-        target, scanner = (text.lower(), _SCANNER_CS) if text.isascii() else (text, _SCANNER)
+        scanner = reference_scanner.scanner()
         reader = Reader(text, cfg)
         out: list[_Raw] = []
         pos = 0
-        m, d = scanner.search(target, pos), reader.next_date(pos)
+        m, d = scanner.search(text, pos), reader.next_date(pos)
         while m is not None or d is not None:
             if d is not None and (
                 m is None
@@ -810,7 +777,7 @@ def test_stopping_at_a_month_name_date_changes_no_match():
                 pos = m.end()
                 _read_match(m.lastgroup or "", m.start(), m.end(), text, cfg, out, diags)
             if m is not None and m.start() < pos:
-                m = scanner.search(target, pos)
+                m = scanner.search(text, pos)
             if d is not None and d[2] < pos:
                 d = reader.next_date(pos)
         return out
@@ -925,14 +892,12 @@ def test_a_warm_memory_gives_the_same_answers_as_a_cold_one():
     assert answers() == cold
 
 
-def test_both_scanners_accept_the_same_fragments():
-    """_scan lowers ASCII text and uses the case-sensitive pattern, which is only valid
-    while every rule pattern is written in lower case. A new rule with a literal capital
-    would match under IGNORECASE and silently stop matching on the fast path."""
+def test_every_rule_is_written_in_small_letters():
+    """_scan lowers the text and matches the rules as written. A new rule with a literal
+    capital would silently never match."""
     import re
 
     from date_wrangler.rules import RULES
-    from date_wrangler.wrangler import _SCANNER, _SCANNER_CS
 
     for rule in RULES:
         if rule.pattern is None:
@@ -940,33 +905,16 @@ def test_both_scanners_accept_the_same_fragments():
         # Capitals inside an escape (\b, \d, \W...) are the escape, not a literal.
         literal = re.sub(r"\\.", "", rule.pattern)
         assert not re.search(r"[A-Z]", literal), (
-            f"rule {rule.name!r} has a literal capital in its pattern; "
-            "_scan's lowered fast path would never match it"
+            f"rule {rule.name!r} has a literal capital in its pattern"
         )
-
-    samples = [
-        "Q1 FY25", "MARCH 2024", "March 2024", "march 2024", "15-MAR-2024",
-        "TTM", "ttm", "EOM", "Last Monday", "NEXT WEEK", "2024-03-15",
-        "First Half Of March", "the 1990s", "Mar-24",
-    ]
-    for text in samples:
-        ci = [(m.start(), m.end(), m.lastgroup) for m in _SCANNER.finditer(text)]
-        cs = [(m.start(), m.end(), m.lastgroup) for m in _SCANNER_CS.finditer(text.lower())]
-        assert ci == cs, f"scanners disagree on {text!r}: {ci} vs {cs}"
-
-
-def test_lowering_ascii_preserves_length():
-    """The fast path relies on offsets surviving .lower(), which holds for ASCII only."""
-    for i in range(128):
-        assert len(chr(i).lower()) == 1
-    # A counter-example from outside ASCII, which is why the fast path is guarded.
-    assert len("İ".lower()) == 2
 
 
 def test_prefilter_agrees_with_the_scanner_on_a_wide_sample():
     """A disagreement here is a silent miss, so check the two against each other rather
     than against a hand-written list."""
-    from date_wrangler.wrangler import _SCANNER, _might_hold_a_date
+    from reference_scanner import scanner
+
+    from date_wrangler.wrangler import _might_hold_a_date
 
     samples = [
         "", "   ", "hello world", "the quick brown fox", "nothing to see",
@@ -975,7 +923,7 @@ def test_prefilter_agrees_with_the_scanner_on_a_wide_sample():
         "Sun, 15 Mar 2024 14:30:00 +0000", "bake for 30 minutes", "$1,500",
     ]
     for text in samples:
-        if _SCANNER.search(text) is not None:
+        if scanner().search(text) is not None:
             assert _might_hold_a_date(text), f"prefilter would drop {text!r}"
 
 

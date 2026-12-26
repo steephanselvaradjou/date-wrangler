@@ -40,6 +40,7 @@ date-wrangler --json --today 2026-11-16 "revenue for Q3 FY24 vs the same quarter
 | `--month-number day\|year` | whether "jan 24" is 24 January or January 2024 | day |
 | `--two-digit-pivot N` | where a two-digit year changes century: at or below N is 20xx | 68 |
 | `--week-starts-on monday..sunday` | the first day of a week, for "last week" and "this Friday": sunday in the US | monday |
+| `--week-numbering iso\|january_1` | which week is week 1, for "week 10 of 2026": the ISO one, or the one that holds 1 January, as in the US and Excel (weeks then start on `--week-starts-on`) | iso |
 | `--anchor anchored\|rolling` | "last month" as the previous calendar month, or counted back from today | anchored |
 | `--weekend DAYS` | non-working days for business-day phrases, comma-separated: `fri,sat` | `sat,sun` |
 | `--holidays DATES` | non-working dates, comma-separated `YYYY-MM-DD` | none |

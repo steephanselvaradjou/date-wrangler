@@ -14,7 +14,9 @@ from typing import Any
 
 from .types import Anchor, Basis
 
-__all__ = ["DateOrder", "MonthNumber", "YearLabel", "FiscalCalendar", "WranglerConfig"]
+__all__ = [
+    "DateOrder", "MonthNumber", "WeekNumbering", "YearLabel", "FiscalCalendar", "WranglerConfig",
+]  # fmt: skip
 
 
 class DateOrder(Enum):
@@ -42,6 +44,21 @@ class MonthNumber(Enum):
 
     DAY = "day"
     YEAR = "year"
+
+
+class WeekNumbering(Enum):
+    """Which week is week 1: ``week 10 of 2026``.
+
+    ISO: weeks run Monday to Sunday, and week 1 is the one with the year's first Thursday,
+    whatever ``week_starts_on`` says. JANUARY_1: week 1 is the one that holds 1 January, and
+    weeks start on ``week_starts_on`` -- how the US counts, and Excel's ``WEEKNUM``.
+
+    The standard's own notation, ``2026-W10``, is an ISO week under either, and so are
+    ``CW10``, ``KW 10`` and ``ISO week 10``.
+    """
+
+    ISO = "iso"
+    JANUARY_1 = "january_1"
 
 
 class YearLabel(Enum):
@@ -164,6 +181,9 @@ class WranglerConfig:
     #: Saturday and the Monday reading is a day out at both ends.
     week_starts_on: int = 0
 
+    #: What "week 10 of 2026" means. See :class:`WeekNumbering`.
+    week_numbering: WeekNumbering = WeekNumbering.ISO
+
     #: Non-working weekdays for business-day phrases, 0=Monday. Saturday and Sunday by
     #: default; (4, 5) for a Friday-Saturday weekend.
     weekend: tuple[int, ...] = (5, 6)
@@ -207,6 +227,8 @@ class WranglerConfig:
                 "WranglerConfig.week_starts_on must be 0-6 (0=Monday), got "
                 f"{self.week_starts_on!r}"
             )
+        if not isinstance(self.week_numbering, WeekNumbering):
+            raise TypeError("WranglerConfig.week_numbering must be a WeekNumbering")
         if not isinstance(self.weekend, tuple):
             # A list would leave the config unhashable, and unequal to the same weekend as a
             # tuple; anything not a collection is named here, not as "not iterable".

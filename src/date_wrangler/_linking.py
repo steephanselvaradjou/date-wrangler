@@ -201,7 +201,7 @@ def _ends_the_month(month: int, day: int) -> bool:
     return day >= (28 if month == 2 else monthrange(2001, month)[1])
 
 
-def _propagate_year(raws: list[_Raw], links: list[str | None]) -> None:
+def _propagate_year(raws: list[_Raw], links: list[str | None], text: str) -> None:
     """Share one stated year across a list, or across a comparison.
 
     "Jan, Feb, Mar 2024" is three months of the same year, and comparing "Q1 versus
@@ -221,6 +221,7 @@ def _propagate_year(raws: list[_Raw], links: list[str | None]) -> None:
     """
     if "and" not in links and "list" not in links and "compare" not in links:
         return
+    _share_a_year_from_now(raws, links, text)
     links = _pairs_apart(raws, links)
     own = _spans_with_a_year(raws, links)
     for lo, hi in _runs(links, lambda k: k is not None and k != "compare"):
@@ -230,6 +231,69 @@ def _propagate_year(raws: list[_Raw], links: list[str | None]) -> None:
         if "compare" in links[lo:hi]:
             alike = _alike_but_for_the_year(raws, links, lo, hi)
             _share_year(raws[lo : hi + 1], links[lo:hi], own | alike)
+
+
+def names_a_year(spec: Spec) -> bool:
+    """Whether ``spec`` says which year it is in: "Q1 2024", or "Q1 last year"."""
+    return spec.year is not None or spec.year_offset is not None
+
+
+def _share_a_year_from_now(raws: list[_Raw], links: list[str | None], text: str) -> None:
+    """Share a year counted from this one across the list it ends: "January and March last
+    year" is two months of last year, as "January and March 2024" is of 2024. And across the
+    list it opens: "last year's Q1 and Q3".
+
+    REGRESSION: only the period beside it took it, and the rest were this year's.
+
+    Only that way round, where a written year goes both: "December last year and January" is
+    this January. Nor over a "vs", which as often sets this year against last -- "Q2 vs Q1
+    last year" -- though "compare Q1 and Q2 last year" is a list. Nor to a list that names the
+    same period twice, which is this year's and last year's: "Q1 and Q1 last year".
+    """
+    def listed(k: int) -> bool:
+        return links[k] in ("and", "list") or (
+            links[k] == "compare"
+            and _WEAK_LINK.match(text[raws[k].end : raws[k + 1].start]) is not None
+        )
+
+    given = [(i, r) for i, r in enumerate(raws) if r.spec.year_offset is not None]
+    for i, source in given:
+        if source.spec.is_relative:
+            continue
+        step = 1 if source.rule == "year_first" else -1
+        taking: list[_Raw] = []
+        k = i
+        while 0 <= k + step < len(raws):
+            link = min(k, k + step)
+            if links[link] != "range" and not listed(link):
+                break
+            k += step
+            member = raws[k].spec
+            if member.is_relative or names_a_year(member):
+                break
+            # The start of a span takes its year from its end, in the range step.
+            opens = k < len(links) and links[k] == "range"
+            if not opens and not (step == 1 and links[link] == "range" and link == i):
+                taking.append(raws[k])
+        bare = _yearless([source])
+        if any(_yearless([r]) == bare for r in taking):
+            continue
+        for r in taking:
+            basis = r.spec.basis if r.spec.basis is not None else source.spec.basis
+            r.spec = r.spec.with_(year_offset=source.spec.year_offset, basis=basis)
+
+
+def _iso_weeks_together(raws: list[_Raw], links: list[str | None]) -> None:
+    """Number every week of a span, list or comparison the ISO way where one of them says
+    ISO: in "2026-W10 to W12" so is W12. (Under ``week_numbering`` ISO they all are.)"""
+    if not any(r.spec.kind is Kind.NUMBERED_WEEK for r in raws):
+        return
+    for lo, hi in _runs(links, lambda k: k is not None):
+        run = raws[lo : hi + 1]
+        if any(r.spec.kind is Kind.ISO_WEEK for r in run):
+            for r in run:
+                if r.spec.kind is Kind.NUMBERED_WEEK:
+                    r.spec = r.spec.with_(kind=Kind.ISO_WEEK)
 
 
 def _pairs_apart(raws: list[_Raw], links: list[str | None]) -> list[str | None]:
@@ -261,7 +325,7 @@ def _twins(a: list[_Raw], b: list[_Raw]) -> bool:
 
 
 def _yearless(period: list[_Raw]) -> list[Spec]:
-    return [r.spec.with_(year=None, basis=None) for r in period]
+    return [r.spec.with_(year=None, year_offset=None, basis=None) for r in period]
 
 
 def _alike_but_for_the_year(
@@ -318,7 +382,7 @@ def _spans_with_a_year(raws: list[_Raw], links: list[str | None]) -> set[int]:
     for lo, hi in _runs(links, lambda k: k == "range"):
         span = raws[lo : hi + 1]
         to_date = span[0].spec.kind is Kind.TO_DATE
-        if to_date or any(r.spec.year is not None for r in span):
+        if to_date or any(names_a_year(r.spec) for r in span):
             own.update(id(r) for r in span)
     return own
 
@@ -357,19 +421,24 @@ def _share_year(members: list[_Raw], links: list[str | None], own: set[int]) -> 
     for i, r in enumerate(members):
         if i < len(links) and links[i] == "range":
             continue
-        if r.spec.year is None and not r.spec.is_relative and id(r) not in own:
+        if not names_a_year(r.spec) and not r.spec.is_relative and id(r) not in own:
             r.spec = r.spec.with_(year=year)
             if r.spec.basis is None and basis is not None:
                 r.spec = r.spec.with_(basis=basis)
 
 
-def _unify(a: Spec, b: Spec) -> tuple[Spec, Spec]:
+def _unify(a: Spec, b: Spec, *, year_first: bool = False) -> tuple[Spec, Spec]:
     """Make both endpoints agree on year and basis before resolving.
 
     Otherwise "Q1 to Q2 of 2024" resolves one end fiscally, the other on the calendar.
 
     A month or day with a plain year of its own keeps the calendar: "March 2024" is March
     2024, and joining it to "FY24" must not turn it into the March of fiscal 2024.
+
+    A year counted from this one reaches back from the end -- "Q1 to Q3 last year" -- and on
+    from the start only where it is written first, ``year_first``: "last year's Q1 to Q3".
+    "March last year to May" may well run to this May. REGRESSION: "Q1 to Q3 last year" was
+    this year's.
     """
     a_dated, b_dated = _is_dated_month(a), _is_dated_month(b)
     if not a.is_relative and not b.is_relative:
@@ -377,6 +446,10 @@ def _unify(a: Spec, b: Spec) -> tuple[Spec, Spec]:
             a = a.with_(year=b.year)
         elif b.year is None and a.year is not None:
             b = b.with_(year=a.year)
+        if b.year_offset is not None and not names_a_year(a):
+            a = a.with_(year_offset=b.year_offset)
+        elif year_first and not names_a_year(b):
+            b = b.with_(year_offset=a.year_offset)
     basis = a.basis if a.basis is not None else b.basis
     if basis is not None:
         if a.basis is None and not a_dated:

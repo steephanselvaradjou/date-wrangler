@@ -23,6 +23,7 @@ from date_wrangler.config import (
     DateOrder,
     FiscalCalendar,
     MonthNumber,
+    WeekNumbering,
     WranglerConfig,
     YearLabel,
 )
@@ -104,7 +105,7 @@ def test_the_schema_and_the_function_take_the_same_arguments():
     """A property the function does not take would fail every call that used it, and a
     parameter the schema leaves out could never be set by a model."""
     params = set(inspect.signature(tool.resolve_dates).parameters)
-    python_only = {"config", "strictness", "min_confidence", "comparisons"}
+    python_only = {"config", "assumed", "strictness", "min_confidence", "comparisons"}
     assert params - python_only == set(tool.INPUT_SCHEMA["properties"])
 
 
@@ -114,7 +115,8 @@ def test_the_assumption_notes_describe_the_library_defaults():
     assert tool._DEFAULTS == {
         "timezone": None, "fiscal_start_month": 4, "fiscal_year_label": "end_year",
         "year_basis": "calendar", "date_order": "DMY", "month_number": "day",
-        "two_digit_pivot": 68, "week_starts_on": "monday", "anchor": "anchored",
+        "two_digit_pivot": 68, "week_starts_on": "monday", "week_numbering": "iso",
+        "anchor": "anchored",
         "weekend": ["saturday", "sunday"], "holidays": [],
     }
     assert DEFAULT_CONFIG.two_digit_pivot == 68
@@ -188,7 +190,8 @@ def test_the_settings_used_are_echoed():
     assert result["settings"] == {
         "fiscal_start_month": 7, "fiscal_year_label": "end_year", "year_basis": "calendar",
         "date_order": "DMY", "month_number": "day", "two_digit_pivot": 68,
-        "week_starts_on": "sunday", "anchor": "anchored", "weekend": ["saturday", "sunday"],
+        "week_starts_on": "sunday", "week_numbering": "iso",
+        "anchor": "anchored", "weekend": ["saturday", "sunday"],
         "holidays": ["2026-01-01", "2026-12-25"], "timezone": None,
         "of_year_basis": "calendar",
     }
@@ -452,7 +455,7 @@ def test_the_shortcuts_change_no_answer(monkeypatch, given):
     must give exactly the same answer. (Checked once over the whole format catalogue and
     snapshot, under three days and three settings; these are the cases that broke.)"""
     fast = [answer(text, **given) for text in _HARD]
-    monkeypatch.setattr(tool, "_reach", lambda reach, found, relative: found)
+    monkeypatch.setattr(tool, "_reach", lambda reach, found, relative, text: found)
     assert [answer(text, **given) for text in _HARD] == fast
 
 
@@ -716,6 +719,115 @@ def test_a_config_that_is_not_one_is_refused():
         tool.resolve_dates("Q1", config={"year_basis": "fiscal"})  # type: ignore[arg-type]
 
 
+# ---------------------------------------------------------------------------
+# A config that says which of its settings nobody chose
+# ---------------------------------------------------------------------------
+
+_MIXED = "orders 03/04/2024, Q1 2024, week 10 of 2027, last week, last month, 5 business days ago"
+
+
+def test_a_setting_the_host_did_not_choose_is_reported_as_one_left_out():
+    """REGRESSION: a host passing its own config could not say which settings it had only
+    filled in, so an all-number date was read day first and nothing said it was a guess."""
+    result = tool.resolve_dates("03/04/2024", today=TODAY, config=FINANCE, assumed=["date_order"])
+    (a,) = result["assumptions"]
+    assert (a["setting"], a["assumed"]) == ("date_order", "DMY")
+    assert a == assumed(answer("03/04/2024"))["date_order"]
+
+
+@pytest.mark.parametrize("name", sorted(set(tool._DEFAULTS) - {"timezone"}))
+def test_only_the_settings_named_are_reported(name):
+    result = tool.resolve_dates(_MIXED, today=TODAY, config=WranglerConfig(), assumed=[name])
+    alone = assumed(result)
+    assert set(alone) <= {name}
+    # The fiscal settings, the month number and the rest move nothing in this text.
+    moved = {"date_order", "week_starts_on", "week_numbering", "year_basis", "anchor", "weekend",
+             "holidays"}  # fmt: skip
+    assert set(alone) == {name} & moved
+
+
+def test_every_setting_named_is_the_same_as_no_config():
+    names = [name for name in tool._DEFAULTS if name != "timezone"]
+    given = tool.resolve_dates(_MIXED, today=TODAY, config=WranglerConfig(), assumed=names)
+    assert given == answer(_MIXED)
+
+
+def test_the_note_says_what_the_config_holds_not_the_library_default():
+    cfg = WranglerConfig(
+        fiscal=FiscalCalendar(7, YearLabel.START_YEAR), year_basis="fiscal",
+        date_order=DateOrder.MDY, month_number=MonthNumber.YEAR, two_digit_pivot=29,
+        week_starts_on=6, week_numbering=WeekNumbering.JANUARY_1, anchor=Anchor.ROLLING,
+        weekend=(4, 5),
+        holidays=[date(2026, 12, 25)],
+    )  # fmt: skip
+    text = "03/04/2024, FY24, Q1, jan 24, 1/2/45, last week, week 10 of 2027, 5 business days ago"
+    names = [name for name in tool._DEFAULTS if name != "timezone"]
+    notes = {
+        name: a["note"]
+        for name, a in assumed(
+            tool.resolve_dates(text, today=TODAY, config=cfg, assumed=names)
+        ).items()
+    }
+    said = {
+        "fiscal_start_month": "start in July", "fiscal_year_label": "it starts in",
+        "year_basis": "read on the fiscal year", "date_order": "read month first (MDY)",
+        "month_number": "read as a year: 'jan 24' is January 2024",
+        "two_digit_pivot": "read as 1930 to 2029", "week_starts_on": "start on Sunday",
+        "week_numbering": "from the one that holds 1 January", "anchor": "counted back from today",
+        "weekend": "Friday and Saturday as the weekend", "holidays": "one holiday",
+    }  # fmt: skip
+    assert set(notes) == set(said)
+    for name, words in said.items():
+        assert words in notes[name], notes[name]
+
+
+def test_a_note_sends_nobody_to_a_setting_the_other_reading_ignores():
+    """The calendar year does not depend on the month the fiscal year starts in."""
+    result = tool.resolve_dates("last quarter, Q1", today=TODAY, config=FINANCE,
+                                assumed=["year_basis", "fiscal_start_month"])  # fmt: skip
+    assert "as well" not in assumed(result)["year_basis"]["note"]
+
+
+def test_a_weekend_of_three_days_is_listed_as_one():
+    result = tool.resolve_dates("5 business days ago", today=TODAY, assumed=["weekend"],
+                                config=WranglerConfig(weekend=(4, 5, 6)))  # fmt: skip
+    assert "Friday, Saturday and Sunday as the weekend" in assumed(result)["weekend"]["note"]
+
+
+def test_a_setting_the_model_passes_is_not_reported_as_assumed():
+    result = tool.call({"text": "03/04/2024", "today": TODAY, "date_order": "MDY"},
+                       config=FINANCE, assumed={"date_order", "year_basis"})  # fmt: skip
+    assert result["matches"][0]["first_day"] == "2024-03-04"
+    assert result["assumptions"] == []
+
+
+def test_assumed_names_settings_of_a_config():
+    with pytest.raises(TypeError, match="there is no config"):
+        tool.resolve_dates("Q1", assumed=["date_order"])
+    with pytest.raises(TypeError, match="collection of setting names"):
+        tool.resolve_dates("Q1", config=FINANCE, assumed="date_order")
+    with pytest.raises(ValueError, match="'dateorder'; the settings are"):
+        tool.resolve_dates("Q1", config=FINANCE, assumed=["dateorder"])
+
+
+def test_a_model_cannot_pass_assumed():
+    """It is the host's to say, like config."""
+    assert "assumed" not in tool.INPUT_SCHEMA["properties"]
+    with pytest.raises(tool.ToolInputError, match="assumed"):
+        tool.call({"text": "Q1", "assumed": ["date_order"]}, config=FINANCE)
+
+
+def test_a_week_number_reports_how_weeks_are_numbered():
+    a = assumed(answer("week 10 of 2027"))["week_numbering"]
+    assert a["assumed"] == "iso"
+    other, = a["matches"][0]["otherwise"]
+    assert (other["value"], other["first_day"]) == ("january_1", "2027-03-01")
+    # In 2026 weeks from Monday agree, and weeks from Sunday do not: both are needed.
+    b = assumed(answer("week 10 of 2026"))["week_numbering"]
+    assert "pass week_starts_on as well" in b["note"]
+    assert "week_numbering" not in assumed(answer("2026-W10 and last week"))
+
+
 def test_cli_json_is_the_tool_answer(capsys):
     assert main(["--json", "--today", TODAY, "--fiscal-start", "7", "Q3", "FY24"]) == 0
     printed = json.loads(capsys.readouterr().out)
@@ -725,6 +837,7 @@ def test_cli_json_is_the_tool_answer(capsys):
 def test_cli_flags_map_onto_the_tool_settings(capsys):
     argv = ["--json", "--today", TODAY, "--label-by", "start_year", "--basis", "fiscal",
             "--date-order", "MDY", "--month-number", "year", "--week-starts-on", "sunday",
+            "--week-numbering", "january_1",
             "--anchor", "rolling", "--tz", "Asia/Kolkata", "--weekend", "fri,sat",
             "--holidays", "2026-12-25,2026-11-20", "--two-digit-pivot", "30",
             "last week, Q1 and 03/04/2024"]
@@ -733,7 +846,8 @@ def test_cli_flags_map_onto_the_tool_settings(capsys):
     assert settings == {
         "fiscal_start_month": 4, "fiscal_year_label": "start_year", "year_basis": "fiscal",
         "date_order": "MDY", "month_number": "year", "two_digit_pivot": 30,
-        "week_starts_on": "sunday", "anchor": "rolling", "weekend": ["friday", "saturday"],
+        "week_starts_on": "sunday", "week_numbering": "january_1",
+        "anchor": "rolling", "weekend": ["friday", "saturday"],
         "holidays": ["2026-11-20", "2026-12-25"], "timezone": "Asia/Kolkata",
         "of_year_basis": "fiscal",
     }

@@ -12,7 +12,7 @@ import json
 import sys
 
 from . import __version__
-from .config import DateOrder, MonthNumber, YearLabel
+from .config import DateOrder, MonthNumber, WeekNumbering, YearLabel
 from .tool import ToolInputError, resolve_dates
 from .types import Anchor, Basis, DateRange
 
@@ -48,6 +48,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--strictness", choices=["strict", "balanced", "greedy"], default="balanced")
     p.add_argument("--week-starts-on", default=None, metavar="D",
                    help="0=Monday (default) through 6=Sunday, or the day's name")
+    p.add_argument("--week-numbering", choices=[n.value for n in WeekNumbering], default=None,
+                   help="which week is week 1: the ISO one, or the one that holds 1 January "
+                        "(default iso)")
     p.add_argument("--weekend", default=None, metavar="DAYS",
                    help="non-working days for business-day phrases, comma-separated, e.g. "
                         "fri,sat (default sat,sun)")
@@ -78,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
             month_number=args.month_number,
             two_digit_pivot=args.two_digit_pivot,
             week_starts_on=args.week_starts_on,
+            week_numbering=args.week_numbering,
             anchor=args.anchor,
             weekend=args.weekend,
             holidays=args.holidays,

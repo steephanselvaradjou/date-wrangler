@@ -30,7 +30,7 @@ from ._rule_parts import (
     parse_year_token,
 )
 from ._rules_periods import _NTH, _NTH_OF, _target_spec
-from .config import WranglerConfig
+from .config import WeekNumbering, WranglerConfig
 from .spec import Kind, Spec
 from .types import Basis, Grain
 from .vocab import (
@@ -132,46 +132,63 @@ def _p_iso_week_compact(text: str, cfg: WranglerConfig) -> Spec | None:
     m = re.match(rf"\s*{_YEAR_WEEK}", text, re.IGNORECASE)
     if not m:
         return None
-    week = int(m.group(2))
-    if not 1 <= week <= 53:
-        return None
-    return Spec(Kind.ISO_WEEK, year=int(m.group(1)), index=week)
+    kind, week = _week_kind(text, cfg), int(m.group(2))
+    return Spec(kind, year=int(m.group(1)), index=week) if _is_week_of(kind, week) else None
+
+
+#: Forms that say ISO themselves: the standard's own, "2026-W42" and "2026W42", and the
+#: German and Scandinavian "KW" and "CW".
+_ISO_FORM = re.compile(r"\s*(?:(?:19|20)\d{2}-?w\d|[ck]w(?![a-z]))", re.IGNORECASE)
+
+
+def _week_kind(text: str, cfg: WranglerConfig) -> Kind:
+    """Whether the week ``text`` opens with is counted the ISO way or from 1 January."""
+    if cfg.week_numbering is WeekNumbering.ISO or _ISO_FORM.match(text):
+        return Kind.ISO_WEEK
+    return Kind.NUMBERED_WEEK
+
+
+def _is_week_of(kind: Kind, week: int) -> bool:
+    """Whether some year has a week ``week``. An ISO year stops at 53; counted from 1
+    January, a leap year that opens on the last day of a week has a 54th: 31 December 2028,
+    in weeks from Sunday."""
+    return 1 <= week <= (54 if kind is Kind.NUMBERED_WEEK else 53)
 
 
 def _p_week_number(text: str, cfg: WranglerConfig) -> Spec | None:
     """"week 42", "wk 42", "CW42", "week 42 2026" -- and "week 3 FY25", a fiscal week.
 
-    A week number is an ISO week, whatever year_basis says, unless the year after it is a
-    fiscal one: then it is that year's third week, as "the third week of FY25" is. Weeks
-    counted "of" or "in" something -- "week 3 of FY25", "week 3 of January" -- are the
-    counted rule's, which comes first.
+    A week number is one of the calendar year's, whatever year_basis says, unless the year
+    after it is a fiscal one: then it is that year's third week, as "the third week of FY25"
+    is. Weeks counted "of" or "in" something -- "week 3 of FY25", "week 3 of January" -- are
+    the counted rule's, which comes first.
     """
     m = re.match(rf"\s*({_WEEK_WORD}){_WEEK_NO}(\d{{1,2}})\b(.*)$", text, re.IGNORECASE)
     if not m:
         return None
     week, tail = int(m.group(2)), m.group(3)
-    if not 1 <= week <= 53:
-        return None
     if _SAYS_FISCAL.search(tail) and not _says_calendar_week(m.group(1)):
-        target = _fiscal_year_of_tail(tail, cfg)
+        target = _fiscal_year_of_tail(tail, cfg) if 1 <= week <= 53 else None
         return None if target is None else target.with_(sub_period=(week, 1, Grain.WEEK))
-    return _iso_week_of(tail, cfg).with_(index=week)
+    of_year = _week_of(tail, cfg, text)
+    return of_year.with_(index=week) if _is_week_of(of_year.kind, week) else None
 
 
 def _says_calendar_week(word: str) -> bool:
     return re.fullmatch(_CALENDAR_WEEK, word.strip(), re.IGNORECASE) is not None
 
 
-def _iso_week_of(tail: str, cfg: WranglerConfig) -> Spec:
-    """An ISO week in the year the words after its number name -- written, "week 3 2025";
-    named from this one, "week 3 of next year"; or neither, this year -- with no number yet.
+def _week_of(tail: str, cfg: WranglerConfig, text: str) -> Spec:
+    """A week, with no number yet, in the year the words after its number name -- written,
+    "week 3 2025"; named from this one, "week 3 of next year"; or neither, this year. An ISO
+    week, unless ``week_numbering`` and the words that open ``text`` say otherwise.
     REGRESSION: "week 3 of next year" and "week 3 last year" were this year's week 3."""
     year, _ = _year_from_suffix(tail.lstrip(" ,-/"), cfg)
     offset = None
     if year is None:
         rel = _relative_year_of_suffix(tail)
         offset = None if rel is None else rel[0]
-    return Spec(Kind.ISO_WEEK, year=year, year_offset=offset)
+    return Spec(_week_kind(text, cfg), year=year, year_offset=offset)
 
 
 #: A fiscal year said outright: "fiscal", "financial", "FY", "F.Y.", "tax year".
@@ -338,15 +355,15 @@ def _count_limit(unit: Grain, target: Spec) -> tuple[int, str]:
 
 
 def _counted_in(
-    tail: str, cfg: WranglerConfig, unit: Grain, fiscal: bool
+    tail: str, cfg: WranglerConfig, unit: Grain, fiscal: bool, text: str
 ) -> tuple[Spec | None, Spec | None] | None:
-    """What numbered weeks or months are counted in: (period, None), or (None, an ISO week
-    with no number yet) for ISO weeks; None when the words name nothing they can be counted
-    in.
+    """What numbered weeks or months are counted in: (period, None), or (None, a week
+    with no number yet) for a calendar year's weeks, numbered as ``week_numbering`` and the
+    words that open ``text`` say; None when the words name nothing they can be counted in.
 
     "fiscal week 3 of January" and "week 3 of Q1" are the period's own weeks; "week 3 of
     FY25" and "fiscal week 3 2025" the fiscal year's. "week 3 of 2025", with nothing fiscal
-    about it, is an ISO week -- whatever year_basis says, as week numbers always are.
+    about it, is the calendar year's -- whatever year_basis says, as week numbers always are.
     """
     rest = re.sub(r"^[\s,/-]*(?:(?:of|in)\s+)?", "", tail, flags=re.IGNORECASE).strip()
     period = _nth_target(rest, cfg) if rest else None
@@ -364,7 +381,7 @@ def _counted_in(
     if _SAYS_FISCAL.search(rest):
         target = _fiscal_year_of_tail(tail, cfg)
         return None if target is None else (target, None)
-    return None, _iso_week_of(rest, cfg)
+    return None, _week_of(rest, cfg, text)
 
 
 #: After a fiscal year a list may leave the unit out, "FY25 week 2 and 3", if nothing it
@@ -428,7 +445,7 @@ def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | No
             return None
         period: Spec | None = Spec(Kind.ABS_YEAR, year=year, basis=basis or Basis.FISCAL)
     else:
-        counted = _counted_in(tail, cfg, unit, fiscal)
+        counted = _counted_in(tail, cfg, unit, fiscal, text)
         if counted is None:
             if fiscal and re.search(
                 r"\b(?:calendar|c\.?y\.?)(?![a-z])", tail, re.IGNORECASE
@@ -450,7 +467,7 @@ def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | No
     specs = []
     for n, _, _ in numbers:
         if period is None:
-            if iso is None or not 1 <= n <= 53:
+            if iso is None or not _is_week_of(iso.kind, n):
                 return None
             specs.append(iso.with_(index=n))
             continue
@@ -499,21 +516,23 @@ def _p_week_span(text: str, cfg: WranglerConfig) -> Parts | None:
     if not m:
         return None
     first, last = int(m.group(2)), int(m.group(3))
-    if not 1 <= first < last <= 53:
+    if not 1 <= first < last:
         return None
     if _SAYS_FISCAL.search(m.group(4)) and not _says_calendar_week(m.group(1)):
         # "weeks 3-5 of FY25": fiscal weeks, as "week 3 of FY25" is one.
-        target = _fiscal_year_of_tail(m.group(4), cfg)
+        target = _fiscal_year_of_tail(m.group(4), cfg) if last <= 53 else None
         if target is None:
             return None
         return [
             (target.with_(sub_period=(first, 1, Grain.WEEK)), 0, m.end(2)),
             (target.with_(sub_period=(last, 1, Grain.WEEK)), m.start(3), len(text.rstrip())),
         ]
-    iso = _iso_week_of(m.group(4), cfg)
+    of_year = _week_of(m.group(4), cfg, text)
+    if not _is_week_of(of_year.kind, last):
+        return None
     return [
-        (iso.with_(index=first), 0, m.end(2)),
-        (iso.with_(index=last), m.start(3), len(text.rstrip())),
+        (of_year.with_(index=first), 0, m.end(2)),
+        (of_year.with_(index=last), m.start(3), len(text.rstrip())),
     ]
 
 
@@ -532,9 +551,8 @@ def _p_week_bare(text: str, cfg: WranglerConfig) -> Spec | None:
     if not m:
         return None
     week = int(m.group(1))
-    if not 1 <= week <= 53:
-        return None
-    return _iso_week_of(m.group(2), cfg).with_(index=week)
+    of_year = _week_of(m.group(2), cfg, text)
+    return of_year.with_(index=week) if _is_week_of(of_year.kind, week) else None
 
 
 #: The business-day words before "day" in "the last business day of": "business day",

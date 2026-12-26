@@ -75,7 +75,8 @@ def test_every_setting_the_tool_takes_has_its_flag_in_the_skill():
         "fiscal_year_label": "--label-by", "year_basis": "--year-basis",
         "date_order": "--date-order", "month_number": "--month-number",
         "two_digit_pivot": "--two-digit-pivot",
-        "week_starts_on": "--week-starts-on", "anchor": "--anchor",
+        "week_starts_on": "--week-starts-on", "week_numbering": "--week-numbering",
+        "anchor": "--anchor",
         "weekend": "--weekend", "holidays": "--holidays",
     }
     assert set(flag_for) == set(tool.INPUT_SCHEMA["properties"]) - {"text"}

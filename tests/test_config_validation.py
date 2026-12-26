@@ -121,6 +121,12 @@ def test_config_two_digit_pivot_must_be_a_whole_number(pivot):
         WranglerConfig(two_digit_pivot=pivot)
 
 
+@pytest.mark.parametrize("numbering", ["january_1", 1, None])
+def test_config_week_numbering_must_be_one_of_its_values(numbering):
+    with pytest.raises(TypeError, match="week_numbering must be a WeekNumbering"):
+        WranglerConfig(week_numbering=numbering)
+
+
 def test_config_week_start_is_not_a_bool():
     with pytest.raises(ValueError, match="week_starts_on must be 0-6"):
         WranglerConfig(week_starts_on=True)

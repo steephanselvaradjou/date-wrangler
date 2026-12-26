@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import re
-from functools import partial
 from typing import Any
 
 from ._connectors import (
@@ -23,14 +22,14 @@ from ._connectors import (
     _prefix_mod,
     _Raw,
 )
-from ._prefilter import _ORDER, _RULES_BY_NAME, _next_in, _next_rule, _scanner
+from ._prefilter import _ORDER, _RULES_BY_NAME, _lowered, _next_rule
 from ._qualifiers import REACH, leaves_some_out
 from ._rules_relative import _NTH_STRICT
-from .config import WranglerConfig
+from .config import WeekNumbering, WranglerConfig
 from .rules import Rule
 from .spec import Kind, Spec
 from .tokens import Reader
-from .types import Anchor, Grain
+from .types import Anchor, Basis, Grain
 from .vocab import (
     MONTH_DISPLAY,
     WEEKDAY_NAMES,
@@ -45,40 +44,27 @@ from .vocab import (
 def _scan(text: str, cfg: WranglerConfig, diags: list[Diagnostic] | None) -> list[_Raw]:
     """Find every date fragment in ``text``, left to right.
 
-    Two readers take turns: one regular expression over the rules that have a pattern, and
-    the token reader (tokens.py) for the dates written with month names. Whichever finds
-    the next date first takes it, and of two starting at the same place the one whose rule
-    comes first in RULES -- exactly what one alternation over every rule does.
+    Two readers take turns: the rules that have a pattern, and the token reader
+    (tokens.py) for the dates written with month names. Whichever finds the next date
+    first takes it, and of two starting at the same place the one whose rule comes first
+    in RULES -- exactly what one alternation over every rule does.
 
-    ASCII text -- nearly all of it -- is lowered once, and at each word only the rules that
-    can open with its first two characters are tried, each compiled on its own: see
-    :func:`_next_rule`. Offsets survive because lowering ASCII cannot change a string's
-    length; anything else falls back to the one case-insensitive alternation, where that
-    guarantee does not hold. Either way the *fragment* is sliced from the original, so the
+    The text is lowered once, and at each word only the rules that can open the way it does
+    are tried: see :func:`_next_rule`. The *fragment* is sliced from the original, so the
     rules still see the writer's capitals.
 
     The rules stop where a date read from tokens opens and no rule matches there, rather
-    than working on through it: a hop. A hop at or after the start of the reader's next
-    date means no rule matches before it, so that date comes first: it is taken, and
-    scanning resumes after it. A hop with no reader's date at or before it -- the
-    alternation's own hop branch, at a month name the reader does not take -- means only
-    that no rule matches there, and scanning goes on from the next character.
+    than working on through it: a hop. It means no rule matches before that date, so the
+    date comes first: it is taken, and scanning resumes after it.
     """
     reader = Reader(text, cfg)
-    if text.isascii():
-        target, find = text.lower(), _next_rule
-    else:
-        target = text
-        find = partial(_next_in, _scanner(cased=False, hop=reader.names_a_month))
+    target = _lowered(text)
     beyond = len(target) + 1  # no date of the reader's to stop at
     out: list[_Raw] = []
     pos = 0
     d = reader.next_date(pos)
-    m = find(target, pos, beyond if d is None else d[2])
+    m = _next_rule(target, pos, beyond if d is None else d[2])
     while m is not None or d is not None:
-        if m is not None and m[2] == "_hop" and (d is None or d[2] > m[0]):
-            m = find(target, m[0] + 1, beyond if d is None else d[2])
-            continue
         if d is not None and (
             m is None
             or d[2] < m[0]
@@ -99,7 +85,7 @@ def _scan(text: str, cfg: WranglerConfig, diags: list[Diagnostic] | None) -> lis
         if d is not None and d[2] < pos:
             d = reader.next_date(pos)
         if m is not None and m[0] < pos:
-            m = find(target, pos, beyond if d is None else d[2])
+            m = _next_rule(target, pos, beyond if d is None else d[2])
     return out
 
 
@@ -236,6 +222,16 @@ def _reading(rule: Rule, fragment: str, cfg: WranglerConfig) -> _Reading:
     return found
 
 
+#: "ISO week 10", "ISO 8601 week 10": said just before the match, which opens at "week".
+_SAYS_ISO = re.compile(r"\biso(?:[\s-]*8601)?[\s-]+$", re.IGNORECASE)
+#: "week 10 (ISO)", "week 10 ISO" and no more; "week 10 ISO 27001 audit" is not one.
+_THEN_ISO = re.compile(r"\s*\(?\s*iso(?:[\s-]*8601)?\s*(?:[).,;:?!]|$)", re.IGNORECASE)
+
+
+def _as_iso(spec: Spec) -> Spec:
+    return spec.with_(kind=Kind.ISO_WEEK) if spec.kind is Kind.NUMBERED_WEEK else spec
+
+
 def _read_match(
     name: str,
     start: int,
@@ -262,6 +258,13 @@ def _read_match(
                 Diagnostic(fragment, (start, end), name, "matched but could not be read")
             )
         return
+    if cfg.week_numbering is not WeekNumbering.ISO and (
+        _SAYS_ISO.search(text[max(0, start - 16) : start]) or _THEN_ISO.match(text, end)
+    ):
+        spec = (
+            [(_as_iso(s), lo, hi) for s, lo, hi in spec] if isinstance(spec, list)
+            else _as_iso(spec)
+        )  # fmt: skip
     if isinstance(spec, list):
         # Several dates in one fragment -- "1st and 15th March" -- each with its own span,
         # so they link as a list like any other.
@@ -375,6 +378,7 @@ def _join_one_date(raws: list[_Raw], text: str, cfg: WranglerConfig) -> list[_Ra
       March". The scanner finds both; they came back as two periods, or as a span from
       this year's quarter to the whole year. A spaced dash after the label is still a
       span -- "June - FY25" -- and one before it is not: "FY24 - Q3" is a label.
+    - So are a period and a year counted from this one: "last year's Q1", "Q1 two years ago".
     - A weekday belongs to the date it introduces: "Friday, 15 March 2024". It was read as
       this week's Friday, a second and wrong date.
     - "till date", "to present" end the date before them: "01/06/2018 to till date".
@@ -420,6 +424,8 @@ def _joined(prev: _Raw, raw: _Raw, text: str, cfg: WranglerConfig) -> _Raw | Non
         if _is_a_year(a) and _is_a_label(raw, text) and _YEAR_LABEL_GAP.match(gap):
             basis = b.basis if b.basis is not None else a.basis
             return _Raw("label_year", b.with_(year=a.year, basis=basis), prev.start, raw.end)
+    if (beside := _with_a_year_from_now(prev, raw, gap, text)) is not None:
+        return beside
     # A weekday and the week it falls in, either way round. "Friday last week" is one
     # rule's; written the other way, or with "Fri.", the week came back alone, the day lost.
     if prev.rule == "weekday" and _is_one_week(raw) and _WEEKDAY_WEEK_GAP.match(gap):
@@ -479,6 +485,75 @@ def _joined(prev: _Raw, raw: _Raw, text: str, cfg: WranglerConfig) -> _Raw | Non
         # "3 business days before 15 March" steps over weekends and holidays.
         return _Raw(rule, b.with_(shift=shift, business=a.business), prev.start, raw.end)
     return None
+
+
+#: Between a year counted from this one and a period of it: "last year's Q1".
+_YEARS_OWN = re.compile(r"^'s\s+$", re.IGNORECASE)
+#: Between a period and "two years ago": "Q1 two years ago", "Q1 of the year before last".
+_THEN_YEARS_AGO = re.compile(r"^\s+(?:of\s+)?$", re.IGNORECASE)
+#: Before "last year Q1", words that take the year alone: "compared to last year Q1 is up".
+_TAKES_THE_YEAR = re.compile(
+    r"\b(?:to|with|vs\.?|versus|than|over|from|against|on|unlike|like|since|until|till|before|"
+    r"after|by)\s+(?:the\s+)?$",
+    re.IGNORECASE,
+)
+#: "last year's march on the capital" is a protest.
+_A_MARCH = re.compile(r"march\s+(?:on|against|for|through|past)\b")
+
+
+def _with_a_year_from_now(prev: _Raw, raw: _Raw, gap: str, text: str) -> _Raw | None:
+    """A period and the year beside it, counted from this one, as one period: "last year's
+    Q1", "last year Q1", "Q1 two years ago". ("Q1 last year" is one rule's.)
+
+    REGRESSION: they were two, so "last year's Q1" was all of last year, at full confidence,
+    and this year's Q1.
+    """
+    if (year := _year_from_now(prev.spec)) is not None and _takes_a_year_from_now(raw, text):
+        own = _YEARS_OWN.match(gap) is not None and _A_MARCH.match(text, raw.start) is None
+        beside = (
+            gap.isspace() and _is_a_label(raw, text)
+            and _TAKES_THE_YEAR.search(text[max(0, prev.start - 16) : prev.start]) is None
+        )
+        if own or beside:
+            return _Raw("year_first", _in_a_year(raw.spec, *year), prev.start, raw.end)
+    elif (
+        raw.rule in ("ago", "unit_before_last")
+        and (year := _year_from_now(raw.spec)) is not None
+        and _takes_a_year_from_now(prev, text)
+        and _THEN_YEARS_AGO.match(gap)
+        # "a year earlier" counts from whatever was named before it, not from today.
+        and text[prev.end : raw.end].lower().endswith(("ago", "last"))
+    ):
+        return _Raw("label_year", _in_a_year(prev.spec, *year), prev.start, raw.end)
+    return None
+
+
+def _in_a_year(spec: Spec, offset: int, basis: Basis | None) -> Spec:
+    return spec.with_(year_offset=offset, basis=spec.basis if spec.basis is not None else basis)
+
+
+def _year_from_now(spec: Spec) -> tuple[int, Basis | None] | None:
+    """How many years from this one "last year", "this fiscal year" or "two years ago" is,
+    and its basis; None for anything else, and for a run of years."""
+    plain = spec.with_(count=None, basis=None, direction=-1)
+    if plain not in (Spec(kind, unit=Grain.YEAR) for kind in _YEARS_FROM_NOW):
+        return None
+    count = 1 if spec.count is None else spec.count
+    if spec.kind is Kind.THIS_PERIOD:
+        return 0, spec.basis
+    if spec.kind is Kind.RELATIVE and count != 1:
+        return None
+    return count * spec.direction, spec.basis
+
+
+_YEARS_FROM_NOW = (Kind.RELATIVE, Kind.AGO, Kind.THIS_PERIOD)
+
+
+def _takes_a_year_from_now(raw: _Raw, text: str) -> bool:
+    spec = raw.spec
+    if spec.kind in (Kind.ISO_WEEK, Kind.NUMBERED_WEEK):
+        return spec.year is None and spec.year_offset is None
+    return _is_a_label(raw, text) if spec.kind is Kind.ABS_MONTH else _takes_a_year(spec)
 
 
 def _takes_a_year(spec: Spec) -> bool:

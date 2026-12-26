@@ -13,12 +13,17 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator
 from datetime import date, datetime, tzinfo
-from typing import Any
 
 # A name imported "as" itself is kept importable from here, as it was before this
 # module was split: the tests and the package's other modules import it from here.
 from ._connectors import _WEAK_RULES, Diagnostic, _looks_like_a_person, _Raw as _Raw
-from ._linking import _demote_lists, _link_kinds, _month_years_at_the_end, _propagate_year
+from ._linking import (
+    _demote_lists,
+    _iso_weeks_together,
+    _link_kinds,
+    _month_years_at_the_end,
+    _propagate_year,
+)
 from ._pipeline import (
     _JOINED_BY,
     YEAR_GUESSED,
@@ -38,8 +43,6 @@ from ._prefilter import (
     _ORDER as _ORDER,
     _might_hold_a_date,
     _next_rule as _next_rule,
-    _scan_pattern,
-    _scanner,
 )
 from ._qualifiers import (
     counts_from_something_unread,
@@ -62,24 +65,6 @@ from .normalize import normalize
 from .types import DateMatch, DateRange
 
 __all__ = ["parse", "parse_one", "substitute", "diagnose", "Diagnostic", "YEAR_GUESSED"]
-
-
-#: The scanners by name, as the tests hold them to the rules: compiled when asked for.
-_SCANNER_NAMES = {
-    "_SCANNER": (False, False),
-    "_SCANNER_CS": (True, False),
-    "_HOP_SCANNER": (False, True),
-    "_HOP_SCANNER_CS": (True, True),
-}
-
-
-def __getattr__(name: str) -> Any:
-    if name in _SCANNER_NAMES:
-        cased, hop = _SCANNER_NAMES[name]
-        return _scanner(cased=cased, hop=hop)
-    if name == "_SCAN_PATTERN":
-        return _scan_pattern()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -154,12 +139,13 @@ def parse(
     raws = _short_years_back(raws, body)
 
     links = _demote_lists(_link_kinds(raws, body))
+    _iso_weeks_together(raws, links)
     _to_dates_with_an_end(raws, links, body, day, config)
     _month_years_at_the_end(raws, links, body, config)
     years_from_what_is_beside(
         raws, body, lambda raw: _passes_strictness(raw, body, config, raw.start, raw.end)
     )
-    _propagate_year(raws, links)
+    _propagate_year(raws, links, body)
     moved_back = _periods_moved_back(raws, links, body)
     anchors = _anchors(raws, links, body, day, config, moved_back)
     raws_ok = []
