@@ -48,15 +48,19 @@ from ._rule_parts import (
     parse_year_token,
 )
 from ._rules_counted import (
-    _BIZ,
     _COUNTED_IN,
     _EDGE_BIZ,
     _EDGE_DIR,
     _FISCAL_WEEK_WORD,
     _FY_M,
+    _FY_MONTH_LIST,
     _FY_MONTHS,
+    _FY_WEEK_LIST,
     _FY_WEEKS,
+    _LIST_IN,
+    _MONTH_LIST,
     _MONTH_RUN,
+    _MONTH_WEEK_LIST,
     _NO_BASIS_BEFORE,
     _ONE_DAY,
     _ONE_MONTH,
@@ -64,6 +68,7 @@ from ._rules_counted import (
     _SUB_DAY,
     _SUB_DAY_COUNT,
     _WEEK_JOIN,
+    _WEEK_LIST,
     _WEEK_NO,
     _WEEK_RUN,
     _WEEK_WORD,
@@ -83,15 +88,21 @@ from ._rules_counted import (
     _p_week_span,
 )
 from ._rules_dates import (
+    _MAY_THE_VERB,
     _TD_BASIS,
     _TD_CORE,
     _TD_MONTH,
+    _TD_MONTH_TAIL,
+    _TD_MQTD,
+    _TD_NOT_A_DAY,
+    _TD_NOT_A_DAY_LED,
     _TD_PAST,
     _TD_TAIL,
     _TD_TARGET,
     _TD_UNTIL,
     _TD_YTD,
     _TO_DATE,
+    _TRAILING,
     _p_close_of_business,
     _p_decade,
     _p_fy_range,
@@ -107,9 +118,31 @@ from ._rules_dates import (
     _p_weekday,
     _p_weekday_of_week,
 )
+from ._rules_idioms import (
+    _AGE_BOUND,
+    _BUT_ONE,
+    _DAY_BEFORE_LAST,
+    _DAYS_AGO,
+    _HALF_COMMA,
+    _HALF_LIST,
+    _LAST_DAYS,
+    _OLDER_THAN,
+    _SPAN_AGO,
+    _YEAR_THEN_LIST,
+    _p_age_bound,
+    _p_but_one,
+    _p_day_before_last,
+    _p_days_ago,
+    _p_half_list,
+    _p_last_days,
+    _p_older_than,
+    _p_span_ago,
+    _p_year_then_list,
+)
 from ._rules_periods import (
     _AY_WORD,
     _BASIS_TAG,
+    _COMMAS_OF,
     _ENDING_AT,
     _H_FY,
     _NOT_ENDING,
@@ -120,6 +153,9 @@ from ._rules_periods import (
     _PART_ALT,
     _PART_TARGET,
     _QH,
+    _QUARTER_COMMAS,
+    _QUARTER_LIST,
+    _QUARTERS_OF,
     _p_ago,
     _p_assessment_year,
     _p_bare_year,
@@ -130,19 +166,26 @@ from ._rules_periods import (
     _p_part_of,
     _p_period_to_date,
     _p_quarter,
+    _p_quarter_list,
     _p_relative,
     _p_relative_fy,
     _p_this,
     _p_year,
 )
 from ._rules_relative import (
+    _BACK_UNIT,
     _DAY_WORDS,
+    _END_UNIT,
+    _FROM_THE_END,
     _NTH_STRICT,
     _TOMORROW,
+    _UNITS_BACK,
+    _UNITS_BACK_END,
     _YESTERDAY,
     _p_day_keyword,
     _p_decline,
     _p_final_quarter,
+    _p_from_the_end,
     _p_in_future,
     _p_month_quarter,
     _p_months_of_year,
@@ -156,10 +199,12 @@ from ._rules_relative import (
     _p_till_now,
     _p_unit_before,
     _p_unit_before_last,
+    _p_units_back,
     _p_weekend,
     _p_within,
 )
 from .vocab import (
+    BUSINESS_DAYS as _BIZ,
     DECADE_WORDS,
     WEEKDAY_NAMES,
     alt,
@@ -171,6 +216,14 @@ __all__ = ["Rule", "RULES", "parse_year_token"]
 # ---------------------------------------------------------------------------
 # The table. Order is priority: specific before general.
 # ---------------------------------------------------------------------------
+
+#: "day 3 of 2024", "day number 3", "day #3": a lookbehind each, of a fixed width.
+_AFTER_DAY = "|".join(
+    rf"(?<=\b{lead})" for lead in (
+        r"day\s", r"days\s", r"day\s\s", r"day-", r"day:\s", r"day\s#", r"day\snumber\s",
+        r"day\sno\s", r"day\sno\.\s", r"day\snum\s",
+    )
+)  # fmt: skip
 
 RULES: tuple[Rule, ...] = (
     # No trailing \b: an ISO timestamp runs the date straight into the time with a "T",
@@ -251,6 +304,8 @@ RULES: tuple[Rule, ...] = (
         rf"\b(?:1[0-2]|[1-9])\s*m\s*(?:{_MARKED_YEAR}|(?:19|20)\d{{2}}\b|'?\d{{2}}(?!\d))(?!\w)",
         _p_months_of_year,
     ),
+    # "2025 Q2 and 3": ahead of the rule that takes "2025 Q2" and leaves the 3.
+    Rule("year_then_list", rf"\b(?:{_YEAR_THEN_LIST})", _p_year_then_list),
     # Ahead of the year, quarter and half rules, which start at the same place and would
     # each take one piece: "FY24" out of "FY24 Q3", "2024" out of "2024-Q3", "Q3" out of
     # "Q3'24". (?!\w) rather than \b, because "Q3'24" ends on a digit after a quote.
@@ -279,14 +334,22 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ytd_period",
-        rf"\b(?:(?:{_TD_PAST}\s+)?(?:{_TD_BASIS}[\s-]*)?{_TD_YTD}\s+(?:{_TD_UNTIL}\s+)?{_TD_MONTH}"
-        rf"|{_TD_MONTH}\s+{_TD_YTD})\b",
+        rf"\b(?:(?:{_TD_PAST}\s+)?(?:{_TD_BASIS}[\s-]*)?{_TD_YTD}\s+"
+        rf"(?:{_TD_UNTIL}\s+{_TD_MONTH}\b{_TD_NOT_A_DAY_LED}|{_TD_MONTH}\b{_TD_NOT_A_DAY})"
+        # "March MTD 2024", "March YTD last year". REGRESSION: the year was dropped.
+        rf"|{_MONTH}\s+(?:{_TD_YTD}|{_TD_MQTD}){_TD_MONTH_TAIL}"
+        rf"|{_TD_MONTH}\s+(?:{_TD_YTD}|{_TD_MQTD}))\b",
         _p_to_date,
     ),
     Rule("to_date", rf"\b(?:{_TD_PAST}\s+)?{_TD_CORE}{_TD_TAIL}?\b", _p_to_date),
     Rule(
         "year_ytd",
-        rf"\b(?:(?:19|20)\d{{2}}|{_MARKED_YEAR})(?:\s+|-){_TD_YTD}\b",
+        rf"\b(?:(?:19|20)\d{{2}}|{_MARKED_YEAR})(?:\s+|-)(?:{_TD_YTD}"
+        # Only with its end: "2024 MTD" alone names no month.
+        rf"|{_TD_MQTD}(?=[^\S\r\n]+(?:(?:to|{_TD_UNTIL})\s+)?"
+        # Nor before the verb "may", or a month with a year of its own.
+        rf"(?:(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\s+|(?!{_MAY_THE_VERB})){_MONTH}\b"
+        rf"(?!(?:\s+\d{{1,2}}(?:st|nd|rd|th)?)?\s*(?:,\s*)?\d{{4}})))\b",
         _p_to_date,
     ),
     # After to_date, so "year to date" and "last year to date" keep their YTD reading, and
@@ -311,7 +374,7 @@ RULES: tuple[Rule, ...] = (
         rf"(?!{_QUANTITY}))\b",
         _p_period_ending,
     ),
-    Rule("trailing_months", r"\b(?:ttm|ltm|[tl]\d{1,2}m)\b", _p_trailing_months),
+    Rule("trailing_months", rf"\b{_TRAILING}\b", _p_trailing_months),
     # Before "half" and "quarter": "first half of March" opens with something the half
     # rule will happily claim as fiscal H1, throwing the month away.
     # Hours, minutes and seconds: matched only to be declined with a reason.
@@ -364,7 +427,15 @@ RULES: tuple[Rule, ...] = (
         rf"\b(?:the\s+)?(?:{_PART_ALT}){_OF}{_PART_TARGET}\b",
         _p_part_of,
     ),
+    # Ahead of weekend, relative and weekday_rel, which take "last month" and "the weekend"
+    # and leave the rest.
+    Rule("but_one", rf"\b{_BUT_ONE}", _p_but_one),
+    Rule("day_before_last", rf"\b(?:the\s+)?{_DAY_BEFORE_LAST}", _p_day_before_last),
+    Rule("days_ago", rf"\b{_DAYS_AGO}\b", _p_days_ago),
+    Rule("last_days", rf"\b{_LAST_DAYS}", _p_last_days),
     Rule("weekend", rf"\b(?:(?:this|{_DIRWORD})\s+)?(?:weekend|wknd)\b", _p_weekend),
+    # Ahead of the rules that take a count alone, and would drop the first of the two.
+    Rule("span_ago", rf"\b{_SPAN_AGO}\b", _p_span_ago),
     Rule(
         "in_future",
         # Not a year with "year" after it, which no one counts in: in "in 2024 year end",
@@ -399,13 +470,17 @@ RULES: tuple[Rule, ...] = (
     # fiscal-year-first form takes nothing after it: "FY24 week 3 of Q2" is not FY24's.
     Rule(
         "week_counted",
-        rf"\b(?:(?:the\s+)?{_FISCAL_WEEK_WORD}{_WEEK_RUN}"
+        rf"\b(?:(?:the\s+)?{_FISCAL_WEEK_WORD}{_WEEK_LIST}{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}"
+        rf"|(?:the\s+)?{_FISCAL_WEEK_WORD}{_WEEK_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|{_WEEK_YEAR_SUFFIX})"
-        rf"|{_FY_YEAR}{_FY_WEEKS}"
+        rf"|{_FY_YEAR}(?:{_FY_WEEK_LIST}|{_FY_WEEKS})"
+        rf"|(?:week|wk){_MONTH_WEEK_LIST}\s+of\s+{_MONTH}{_YEAR_SUFFIX}\b{_NOT_ENDING}"
         # "week 3 to fiscal week 5": a run of fiscal weeks, the fiscal word at its end.
         rf"|(?:week|wk){_WEEK_NO}\d{{1,2}}\b{_WEEK_JOIN}{_FISCAL_WEEK_WORD}{_WEEK_NO}\d{{1,2}}\b"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|{_WEEK_YEAR_SUFFIX})"
         # "week 3 of January", "weeks 3 and 4 FY25". Not a calendar week, an ISO week.
+        rf"|(?:week|wk){_WEEK_LIST}"
+        rf"(?:{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}|\s+{_MARKED_YEAR}(?![-/.]\d))"
         rf"|(?:week|wk){_WEEK_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|\s+{_MARKED_YEAR}(?![-/.]\d)))\b",
         _p_week_counted,
@@ -429,6 +504,12 @@ RULES: tuple[Rule, ...] = (
     # Both must precede "relative" and the weekday rules, which otherwise claim the
     # opening words from the same position and win the alternation: "last day" scans as
     # "last 1 day" and "last Friday" as the weekday on its own.
+    # Ahead of all of them: "the second last Monday of June" is not its last Monday.
+    Rule(
+        "from_the_end",
+        rf"\b(?:the\s+)?{_FROM_THE_END}\s+(?:{_END_UNIT}){_NTH_OF}{_NTH_TARGET}\b{_NOT_ENDING}",
+        _p_from_the_end,
+    ),
     Rule(
         "edge_day",
         rf"\b(?:the\s+)?(?:first|1st|last|final)\s+(?:{_EDGE_BIZ})?(?:day|date){_NTH_OF}"
@@ -446,7 +527,9 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "nth_weekday",
         # "Mondays" too, for a list of them: "the 2nd and 3rd Mondays of March".
-        rf"\b(?:the\s+)?{_NTH}\s+(?:{_WEEKDAY_ALT})s?\.?{_NTH_OF}{_NTH_TARGET}\b",
+        # But "3 Mondays in June" is how many. REGRESSION: it was the third.
+        rf"\b(?:the\s+)?(?!\d+\s+(?:{_WEEKDAY_ALT})s\b){_NTH}\s+(?:{_WEEKDAY_ALT})s?\.?"
+        rf"{_NTH_OF}{_NTH_TARGET}\b",
         _p_nth_weekday,
     ),
     # After edge_day, which keeps "the last day of", and ahead of relative, fiscal_month
@@ -460,12 +543,16 @@ RULES: tuple[Rule, ...] = (
     # period after it: "month 3" alone says nothing about which year's month.
     Rule(
         "month_counted",
-        rf"\b(?:(?:the\s+)?(?:fiscal|financial|tax)\s+(?:month|mth){_MONTH_RUN}"
+        rf"\b(?:(?:the\s+)?(?:fiscal|financial|tax)\s+(?:month|mth){_MONTH_LIST}"
+        rf"{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}"
+        rf"|(?:the\s+)?(?:fiscal|financial|tax)\s+(?:month|mth){_MONTH_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|{_YEAR_SUFFIX})"
-        rf"|{_FY_YEAR}(?:{_FY_MONTHS}|{_FY_M})"
+        rf"|{_FY_YEAR}(?:{_FY_MONTH_LIST}|{_FY_MONTHS}|{_FY_M})"
         # A year after a plain "month 3" only when it is marked as one: "month 3 FY24".
         # REGRESSION: any four digits were, and "In month 3, 2000 customers churned" was
         # March 2000.
+        rf"|(?:the\s+)?(?:month|mth){_MONTH_LIST}"
+        rf"(?:{_LIST_IN}{_NTH_TARGET}\b{_NOT_ENDING}|\s+{_MARKED_YEAR}(?![-/.]\d))"
         rf"|(?:the\s+)?(?:month|mth){_MONTH_RUN}"
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|(?:\s*,)?\s+{_MARKED_YEAR}(?![-/.]\d)))\b",
         _p_month_counted,
@@ -483,6 +570,10 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "nth_of",
         r"\b" + "".join(rf"(?<!{w} )" for w in ("week", "weeks", "wk", "month", "months", "mth"))
+        # Nor a plain number of a year, "3 of FY25", unless "day" is before it. REGRESSION: "In
+        # Q2, 3 of 2024" had the 3rd of January in it.
+        + rf"(?:{_AFTER_DAY}|(?!\d{{1,2}}\s+of\s+(?:the\s+)?"
+        + rf"(?:{_YEAR_WORD}{_SEP}'?\d|(?:19|20)\d{{2}}\b)))"
         + rf"(?:the\s+)?{_ORD}\s+of\s+{_PART_TARGET}\b",
         _p_nth_of,
     ),
@@ -496,6 +587,8 @@ RULES: tuple[Rule, ...] = (
     _from_tokens("month_ordinal_word"),
     # Before "fiscal_month": both open with a bare number, and "3 months ago" would
     # otherwise read as "the 3rd month".
+    Rule("older_than", rf"\b{_OLDER_THAN}\b", _p_older_than),
+    Rule("age_bound", rf"\b{_AGE_BOUND}\b", _p_age_bound),
     Rule("ago", rf"\b{_COUNT}\s+{_UNIT}\s+(?:{_AGO_WORDS})\b", _p_ago),
     # Singular "month" only: an ordinal position is "the third month", never "months".
     Rule(
@@ -543,6 +636,11 @@ RULES: tuple[Rule, ...] = (
         _p_day_keyword,
     ),
     Rule(
+        "units_back",
+        rf"\b{_UNITS_BACK}\s+{_BACK_UNIT}\b{_UNITS_BACK_END}",
+        _p_units_back,
+    ),
+    Rule(
         "unit_before_last",
         rf"\b(?:the\s+)?{_UNIT}\s+(?:before\s+last|after\s+next)\b",
         _p_unit_before_last,
@@ -575,8 +673,9 @@ RULES: tuple[Rule, ...] = (
     # Monday.
     Rule(
         "recurrence",
-        rf"\bevery\s+(?:other\s+)?(?:(?:{_NTH}\s+)?{_WEEKDAY_ALT}|day|week|fortnight|month"
-        rf"|quarter|year|weekday|weekend|{_NUM}\s+{_UNIT})\b",
+        rf"\b(?:every\s+(?:other\s+)?(?:(?:{_NTH}\s+)?{_WEEKDAY_ALT}|day|week|fortnight|month"
+        rf"|quarter|year|weekday|weekend|{_NUM}\s+{_UNIT})"
+        rf"|(?:every|each)\s+{_FROM_THE_END}\s+(?:{_END_UNIT}))\b",
         _p_decline("{text!r} recurs; it is not one period, so it is not resolved"),
     ),
     # "the summer months of 2024" and "summer-2024" as well. REGRESSION: the first was the
@@ -599,6 +698,16 @@ RULES: tuple[Rule, ...] = (
         _p_weekday_of_week,
     ),
     Rule("weekday_rel", rf"\b(?:{_DIRWORD}|this)\s+{alt(WEEKDAY_NAMES)}\b", _p_weekday),
+    Rule(
+        "quarter_list",
+        rf"\b(?:{_QUARTER_LIST}{_QUARTERS_OF}|{_QUARTER_COMMAS}{_COMMAS_OF})\b",
+        _p_quarter_list,
+    ),
+    Rule(
+        "half_list",
+        rf"\b(?:{_HALF_LIST}{_QUARTERS_OF}|{_HALF_COMMA}{_COMMAS_OF})\b",
+        _p_half_list,
+    ),
     Rule(
         "quarter",
         # "Q1-end 2024" is Q1 2024, as "year-end 2024" is the year. REGRESSION: it was a

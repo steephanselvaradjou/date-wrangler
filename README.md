@@ -37,7 +37,7 @@ instead of each needing their own.
 **Check it yourself.** The [benchmark](https://github.com/steephanselvaradjou/date-wrangler/tree/main/benchmark)
 is 392 phrases with the ranges they mean, worked out independently of this library: "last
 week" on a Monday, fiscal years starting in April, July and October, leap days, "since
-March" asked in February. date-wrangler reads 382 of them, dateparser 164. It lists what
+March" asked in February. date-wrangler reads 383 of them, dateparser 164. It lists what
 date-wrangler gets wrong, too: holidays, other languages, and a day of the month written
 alone (`the 20th`).
 
@@ -576,9 +576,9 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Relative | `last 3 months`, `next 2 quarters`, `3 months ago`, `this week`, `yesterday` — and spelt short: `last 3months`, `3mos ago`, `last mth`, `prev quarter`, `a couple of weeks ago`, `yday`, `tmrw`. A single letter for a unit (`3m`) is not read: it is minutes or millions as often as months |
 | Stated basis | `this fiscal year`, `this FY`, `last 2 fiscal quarters`, `next calendar year` |
 | Weekdays | `last Monday`, `next Friday`, `this Tuesday` |
-| To-date | `YTD`, `MTD`, `QTD`, `WTD`, `year-to-date`, `Y-T-D`, `so far this year`; `FYTD`, `fiscal YTD`, `FY to date` (from the fiscal year's start), `CYTD`; `last YTD`, `LYTD`, `YTD last year` (the same window a year earlier), `last MTD`, `LMTD` (the same days of last month), `last year's MTD`; `YTD 2024`, `2024-YTD`, `YTD through March 2024`, `YTD to March 2024`, `March 2024 YTD`; a month with no year is the latest one begun |
+| To-date | `YTD`, `MTD`, `QTD`, `WTD`, `year-to-date`, `Y-T-D`, `so far this year`; `FYTD`, `fiscal YTD`, `FY to date` (from the fiscal year's start), `CYTD`; `last YTD`, `LYTD`, `YTD last year` (the same window a year earlier), `last MTD`, `LMTD` (the same days of last month), `last year's MTD`; `YTD 2024`, `2024-YTD`, `YTD through March 2024`, `YTD to March 2024`, `March 2024 YTD`, `YTD as of 15 March`, `FYTD March`, `2024 YTD to March`, `MTD to 15 March`, `2024 MTD to March`, `March MTD`; an end with no year is the latest one begun |
 | Period to date | `this year to date`, `Q3 to date`, `October to date`, `March 2024 to date` |
-| Reporting shorthand | `TTM`, `LTM`, `T12M`, `L3M`, `trailing 12 months`, `rolling 3 months` |
+| Reporting shorthand | `TTM`, `LTM`, `T12M`, `L3M`, `trailing 12 months`, `rolling 3 months`; and by themselves or beside a figure, `L30D`, `L4W`, `L4Q`, `revenue L30D` |
 | Period-ending | `quarter ending June 2024`, `year ended March 2024`, `six months to June 2024`, `the 12 months to March 2024`, `the half year to 30 September 2024`, and as reports abbreviate them: `QE June 2024`, `YE March 2024`, `FYE March 2024`, `12M to March 2024`, `6M to June 2024`. `FYE 2024`, `FYE 24`, `2024 FYE`, `fiscal year end 2024` and `fiscal year end of 2024` are the fiscal year that ends in 2024, April 2023 to March 2024 with an April year; `FYE FY24` and `FY24 FYE` are FY24, whatever year names it. A period named by its end can be counted in: `week 3 of the half year ending June 2024`, `month 3 of the fiscal year ending March 2025`, `the last day of the quarter ended June 2024` |
 | Absolute | `2024-03-15`, `15 January 2024`, `January 15, 2024`, `March 15 2024`, `2024 March 15`, `03/04/2024`, `01-04-2018`, `13.06.18` |
 | A comma or weekday inside the date | `June, 2013`, `12 March, 2014`, `Q1, 2024`, `Friday, 15 March 2024` — one date, and a weekday that does not match it is flagged |
@@ -587,8 +587,10 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Ranges | `Q1 to Q2`, `Jan–Mar`, `from April to September 2024`, `Nov to Feb` (wraps), `2024-03-15/2024-03-20`, `1-4-2018-31-5-2018`, `the years 2012 through 2014`, and a year written once at the end: `Jan-Mar 24`, `Nov-Feb 24` (November 2023 to February 2024). Two spans side by side each keep their own year: `Q1-Q3 2024 vs Q1-Q3 2025`, `compare Jan-Mar 2024 with Jan-Mar 2025` |
 | Up to today | `01/06/2018 to till date`, `from 01/06/2018 till date`, `April 2015 to till date`, `1st march 2018 to as on date`, `from 2012 to present`, `2012-present`, `1 June 2018 up till now`, `June 2018 till present`, `1 June 2018 to-date`, `as on date`, `as of now`. A `from` or `since` day with an end written after it ends there, not open-ended |
 | Open-ended | `since March`, `from Q1 onwards`, `up to March 2024`, `before 2024`, `after FY24`, `prior to 2012`, `pre-2012`, `pre 2012`, `post-2012`, `2012 and later`, `in or after 2012`, `starting 2012`, `beginning March 2024` (March onwards), `not later than March 2024`, `w.e.f. 1 April 2024`, and as a query writes them: `>= 2024-03-15` |
-| Counted from a date | `3 days before 15 March 2024`, `two weeks after 1 April`, `a year after March 2024`, `the day after 15 March`, `3 days earlier than 15 March 2024`, `1 April 2024 + 2 weeks`, `3 business days before 18 March 2024` |
-| Two back | `the month before last`, `the year before last`, `the week before last` |
+| Counted from a date | `3 days before 15 March 2024`, `two weeks after 1 April`, `a year after March 2024`, `the day after 15 March`, `3 days earlier than 15 March 2024`, `1 April 2024 + 2 weeks`, `3 business days before 18 March 2024`, `5 business days from 3 March` |
+| Longer or shorter ago | `more than 30 days ago` (everything before that day), `less than 3 months ago`, `at least a year ago`, `no more than 2 weeks ago`, `older than 90 days`, `newer than 2 weeks` — measured to the day |
+| Counts | `twenty-five days ago`, `last thirty days`, `2 to 3 weeks ago`, `in 2-3 weeks`, `two Fridays ago`, `two weekends from now` |
+| Two back | `the month before last`, `the year before last`, `the week before last`, `the weekend before last`, `the Friday before last`, `last month but one` |
 | The nearest month | `last March`, `this March`, `next March` |
 | Weekdays of a week | `Friday last week`, `last week Friday`, `last week's Fri`, `Fri. last week`, `Monday to Friday last week`, `Monday next` |
 | Decades | `the 1990s`, `the 1990's`, `the '90s`, `the 90s`, `the nineties`, `the early 1990s`, `mid-1990s`, `the late 90s` |
@@ -600,7 +602,7 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Runs of days | `1-15 March`, `March 1-15, 2024`, `1st to 15th March`, `15-20 Mar-24`, `2024 March 15th-20th`, `between the 15th and the 20th of March 2024`, `15-20 June FY25`, and across months: `15 March 2024-20 April 2024`, `28 Dec - 3 Jan 2024`. Days listed, `15, 16 and 20 March 2024`, are each a date of their own |
 | Unit of a period | `the first week of April`, `first wk of April`, `the last week of March`, `the last 3 months of the year`, `last 3 mths of 2024`, `the last quarter of 2024`, `the last month of the fiscal year`, `the last quarter of this fiscal year`, `week 3 of January`, `weeks 3-5 of January`, `week 10 of Q1 2025`, `the 20th week of FY25`. A week of a period is seven days counted from its first day: `the 3rd week of January` is the 15th to the 21st, whatever day the week starts on |
 | Deadlines | `by 31 March`, `on or before 31 March`, `no later than Friday`, `not before 1 April` |
-| Nth weekday | `first Monday of March`, `last Friday of the month`, `last Friday of month`, `3rd Thursday of November`, `the 3rd Thurs. of Nov.` |
+| Nth weekday | `first Monday of March`, `last Friday of the month`, `last Friday of month`, `3rd Thursday of November`, `the 3rd Thurs. of Nov.`; from the end, `the 2nd last Monday of June`, `second to last day of the month`, `the penultimate week of 2024` |
 | Week numbers | `week 42`, `2026-W42`, `CW42`, `KW 42`, `week 42 of 2026`, `2026 week 42`, `W42-2026`, `week no. 42`, `weeks 42-43 2026` |
 | Fiscal weeks | `fiscal week 3`, `week 3 of FY25`, `FY25 week 3`, `fiscal weeks 3-5 FY25`, `week 3 to week 5 of FY25`, `weeks 3 and 5 of FY25` — counted from the fiscal year's first day, as `the 3rd week of FY25` is: 15 to 21 April 2024 with an April year |
 | Business days | `5 business days ago`, `next business day`, `last business day of the month`, `last 5 biz days`, `next workday` |
@@ -651,8 +653,9 @@ date, so these are left alone on purpose:
 | `cob` in lower case | corn, not close of business — `COB` is read |
 | `19th century` | centuries are unsupported, and guessing a day would be worse |
 | `Christmas`, `Diwali` | holidays need a locale and a calendar of their own |
-| `every Monday`, `every first Monday of the month` | recurrence is a different shape from a range — `diagnose` says so. `every Monday in March` is still March |
-| `within 30 days of the Effective Date` | a duration with no anchor to measure from |
+| `every Monday`, `every first Monday of the month` | recurrence is a different shape from a range — `diagnose` says so. `every Monday in March` is still March, flagged at 0.5 |
+| `within 30 days of the Effective Date`, `2 days before the launch` | a duration with no anchor to measure from |
+| `you must be older than 18 years`, `at least 65 years old` | somebody's age. `records older than 7 years` is read |
 | `bake for 30 minutes` | durations and times of day are out of scope |
 | `summer 2024`, `last winter` | seasons fall in different months either side of the equator |
 | `the 2015–2016 season`, `academic year 2015-16`, `the 2015-16 NBA season`, `SY 2015-16`, `academic year start`, `the school year end 2024` | a name with months of its own, not the two years it spans — kept as a label. `2015–2016` on its own is still the years, and so is `2015-16 sales by season`. `AY 2015-16` is the assessment year, and is read |
@@ -689,7 +692,7 @@ Confidence is not a probability. There are five levels, each with a reason:
 | **0.9** | an all-numeric date that reads either way round — which number is the day is a setting (`date_order`) | `03/04/2024` | rewritten |
 | **0.8** | probably a date, but the same words can be a plain number or name | `2024`, `Monday`, `due on the 15th`, `1 and 15 March 2024` | rewritten |
 | **0.7** | the period is certain, but no year is written, so it is the year in progress — `YEAR_GUESSED` | `September`, `Q1`, `15 March`, `the first week of April` | rewritten |
-| **0.5** | flagged: part of the phrase was not read, or a span says less than it seems — `diagnose` gives the reason | `tomorrow morning`, `two weeks from Friday`, `Q1 to January`, `Monday, 15 March 2024` | left as typed |
+| **0.5** | flagged: part of the phrase was not read, or a span says less than it seems — `diagnose` gives the reason | `tomorrow morning`, `the last 3 Mondays`, `Q1 to January`, `Monday, 15 March 2024`, `Mondays in March`, `2025 except December` | left as typed |
 
 `min_confidence` defaults to **0.6**, which sits between the two lowest levels: everything
 is rewritten except what is flagged. Pass `0` to rewrite every match, `0.75` to leave a

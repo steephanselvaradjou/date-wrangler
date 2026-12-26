@@ -15,7 +15,7 @@ from .config import WranglerConfig
 from .spec import Spec
 from .types import Basis, Grain
 from .vocab import (
-    CARDINALS,
+    COUNT_WORDS,
     FUTURE_WORDS,
     MONTH_NAMES,
     ORDINALS,
@@ -32,7 +32,7 @@ from .vocab import (
 
 _MONTH = alt(MONTH_NAMES)
 _ORD = rf"(?:{alt(ORDINALS)}|\d{{1,2}}(?:st|nd|rd|th)?)"
-_NUM = rf"(?:\d{{1,4}}|{alt(CARDINALS)})"
+_NUM = rf"(?:\d{{1,4}}|{COUNT_WORDS})"
 #: Not a count put on a day: "1 month from today" is a month on, not fiscal month 1, and
 #: "1 quarter from Friday" is not Q1. REGRESSION: both were read as the period, and "from
 #: today" as a second answer, open-ended.
@@ -111,6 +111,21 @@ _SEASON_OWNER = (
 #: A year standing alone. Here the century is all that separates a date from a
 #: quantity, so "5000" stays a number.
 _BARE_YEAR = r"(?:19|20|21)\d{2}"
+#: Where a number that could count things counts nothing: at the end, a stop, or a "vs".
+_LISTED_ALONE = (
+    r"(?=\s*(?:$|[\n\r;)\]?!]|[.,](?!\d))|\s+(?:vs|versus|v/s|against|compared)\b)"
+)
+#: The same, or before words that cannot be counted: "by", "was", "sales".
+_COUNTS_NOTHING = (
+    rf"(?:{_LISTED_ALONE}|(?=\s*(?:[(:|&]|/(?!\d))|\s+[-\u2013]\s"
+    r"|\s+(?:and|or|by|for|with|than|to|through|until|till|onwards?|as|in|on|at|across|from"
+    r"|is|was|were|has|had|rose|fell|grew|dropped|only|summary|sales|revenues?|profits?|data|figures"
+    r"|numbers|results|performance|growth|spend|costs?|budget|forecast|actuals|earnings"
+    r"|totals?)\b))"
+)
+#: A bare year where digits could count what follows them: only where nothing does, or what
+#: does cannot be counted. "March MTD 2024 sales", but not "March MTD 2000 units".
+_YEAR_NOT_A_COUNT = rf"{_BARE_YEAR}(?![-/.]?\d){_COUNTS_NOTHING}"
 #: "last year", "next year", "this year" -- a year named by offset rather than by number.
 #: Without this "Q1 last year" scans as two separate matches and the Q1 keeps the current
 #: year, which is silently wrong rather than merely unrecognised.

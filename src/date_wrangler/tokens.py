@@ -142,6 +142,8 @@ class _Pieces:
         # What each token is, looked up once: every reader asks, often of the same token.
         self.months = [MONTHS.get(t.low) for t in toks]
         self.days = [_day(t) if t.low[0].isdigit() else None for t in toks]
+        #: Where a list of days ends, by each day in it: see _last_listed.
+        self.list_ends: dict[int, int] = {}
 
     def at(self, i: int) -> Token | None:
         return self.toks[i] if 0 <= i < self.n else None
@@ -691,6 +693,16 @@ def _listed(p: _Pieces, j: int) -> list[int]:
     return days
 
 
+def _last_listed(p: _Pieces, j: int) -> int:
+    """The token of the last day listed from token ``j``, which is the same from every day
+    in the list. REGRESSION: each number of "1, 2, 1, 2, ..." walked to the end again, and a long
+    column of them took quadratic time."""
+    if j not in p.list_ends:
+        days = _listed(p, j)
+        p.list_ends.update(dict.fromkeys(days, days[-1]))
+    return p.list_ends[j]
+
+
 def _list_parts(
     p: _Pieces, days: list[int], month: int, year_read: _YearRead, sure: bool
 ) -> _Parts:
@@ -718,15 +730,14 @@ def _days_list(p: _Pieces, i: int, cfg: WranglerConfig) -> _Read | None:
     # Not a number after a month and a comma, which is a count: "on 15 Mar, 24 and 25 more".
     if p.day(i) is None or p.is_(i - 1, ",") and p.month(i - 2) is not None:
         return None
-    days = _listed(p, i)
-    if len(days) < 2:
+    last = _last_listed(p, i)
+    if last == i:
         return None
-    k = days[-1] + 1
-    if p.is_(k, "of"):
-        k += 1
+    k = last + 2 if p.is_(last + 1, "of") else last + 1
     month = p.month(k)
     if month is None:
         return None
+    days = _listed(p, i)
     j = k + 2 if p.dot_after_month(k) else k + 1
     year_read = _year_of_day(p, j, cfg) or (None, None, None, j)
     parts = _list_parts(p, days, month, year_read, sure=not p.toks[i].low.isdigit())

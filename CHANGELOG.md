@@ -7,21 +7,131 @@ change that breaks existing callers comes only with a new major version. Entries
 The full notes for each release, with examples, are on the
 [releases page](https://github.com/steephanselvaradjou/date-wrangler/releases).
 
-## Unreleased
+## 2.7.1 — 2026-12-26
+
+### Added
+
+The examples are as of Wednesday 18 June 2025.
+
+- Counted weekdays: `two Fridays ago` is 6 June, and `two weekends from now` 5 and 6 July.
+  `the last 3 Mondays` and `last 2 weekends` are the whole span from the first to the last,
+  flagged at 0.5, since the days between are not meant.
+- Counts in words above twelve: `twenty days ago`, `last thirty days`, `one hundred and eighty
+  days from 1 April`. **Changes answers** where the last word was read alone:
+  `twenty-five days ago` was 5 days ago.
+- `2 to 3 weeks ago`, `2-3 weeks ago`, `between 2 and 3 weeks ago` and `in 2 to 3 weeks` are the
+  whole span, and `5 or 6 days ago` is two days. **Changes answers**: the first number was
+  dropped. Where it may be something else's, `gate 4 or 5 days ago`, or a word before them is
+  not read, `since 2 to 3 weeks ago`, the second is still read alone and flagged at 0.5.
+- `older than 90 days`, `newer than 30 days` and `more than 90 days old` are everything before
+  or after that day, as `more than 90 days ago` is. What may be somebody's age, `older than 18
+  years`, is refused with that reason unless it is all there is, or said of something kept:
+  `records older than 7 years`.
+- `L30D`, `L7D`, `L4W`, `L4Q`, `L5Y`, by themselves or beside a figure: `revenue L30D`,
+  `L30D churn`. Anywhere else, `part no. L30D`, one may be a part number or a postcode, and is
+  refused with that reason.
 
 ### Fixed
 
+- **Changes answers.** `3 days after the Monday before last` counts from that Monday. It
+  counted from last Monday, a week late.
 - **Changes answers.** A year to date with an end after "to", and no year written, ends at
   the latest one begun rather than one still to come. Asked in June 2025,
   `YTD to September` is January to September 2024, as `YTD September` and
   `YTD through September` already were; it was January to September 2025. The same for
   `YTD to 15 September`, `YTD to Q3` and `fiscal YTD to March`, which was the whole of the
-  fiscal year in progress.
+  fiscal year in progress. A day later in the month in progress is still this year's:
+  `YTD to 30 June` ends this June, as `YTD to June` does.
 - **Changes answers.** `YTD to March 2024` is January to March 2024. It was the year to
   date and March 2024, two answers.
 - **Changes answers.** A span with a week number at one end, on a fiscal basis or in the days
   around New Year, no longer lands a year out. On a fiscal basis in June 2025,
   `week 50 to week 2` is December 2025 to January 2026; it ran to January 2027.
+- **Changes answers.** A to-date runs to the month or day written with it. The examples are
+  as of 15 June 2025.
+  - `YTD through March 15` ends on the 15th; it was all of March. `YTD 15 March` and
+    `YTD as of 15 March 2024` are one answer, not the year to date and a day. A number
+    that counts something else is still left alone: `YTD March 12 deals` is all of March.
+  - `FYTD March`, `CYTD March`, `QTD March`: the March was dropped, and they ran to today.
+  - `2024 YTD to March`, `FY24 YTD to September`: the end is in the year given. They ran
+    on into 2025. `2024 YTD March` was all of 2024.
+  - `last YTD to March`, `YTD March last year`: January to March 2024. The first ran to
+    March 2025, and the second was this year's.
+  - `MTD to March` is March and `QTD to March` its quarter. They ran to March 2026.
+  - `2024 MTD to March` is March 2024 and `last QTD March` last quarter's; both dropped the
+    March. `March MTD` is March, and `March YTD 2024` is of 2024, which was dropped.
+    Where the number may be a count, as in `March MTD 2024 orders`, it is left out and the
+    reading flagged at 0.5.
+    `YTD December FY24` and `December FY24 YTD` end in December 2023, inside FY24; they
+    were a year late, and `December FY23 YTD` was too, its year dropped. `last MTD March`,
+    in June, names a month that was not last month, and is flagged at 0.5 rather than read
+    without it.
+  - `before YTD to March`, `since QTD to 15 March`: the word before is kept, as it is in
+    `before YTD March`. It was dropped.
+- **Changes answers.** `the 2nd last Monday of June`, `the second to last day of the month`,
+  `the penultimate week of 2024`, and `next to last`, count back from the end. "second last"
+  was the last one, "second to last" a span from the second to the last, and "penultimate"
+  was not read. `every penultimate Friday of the month` recurs, and is refused with that
+  reason. `from the 2nd to last Monday of June` is still a span.
+- **Changes answers.** `week 2 and 3 of FY25`, `week 2, 3 and 4 of FY25`,
+  `month 2 or 3 of FY25`: each week or month of FY25, as `weeks 2 and 3 of FY25` is.
+  "3 of FY25" was the 3rd of April. The same for `Q2 and 3 of FY25`, `FY25 week 2 and 3`
+  and `week 2 and 3 of June`.
+- **Changes answers.** `the second last month` and `second to last quarter` are the month and
+  quarter before last, at 0.8. They were last month, and a span. `the second last Friday`,
+  which may be of the month or the one before last, is flagged at 0.5. `she came second last
+  month` is still last month.
+- **Changes answers.** `Q1 vs Q1 2024` and `YTD to March vs YTD to March 2024` compare this
+  year's with 2024's. Both sides were 2024. `Q1 vs Q1 FY25` compares two fiscal quarters.
+  `Q1 vs Q1 2024 and Q2 vs Q2 2024` is two such pairs, and `Q1 and Q2 vs Q1 2024` is this
+  year's two. `Q1 vs Q2 2024` still shares the year. A year to date never takes the year it
+  is compared with: `YTD to March vs 2024` is this year's, as `YTD March vs 2024` is.
+- **Changes answers.** Words that make a period another one are read with it. They were
+  dropped, most at full confidence. The examples are as of Wednesday 18 June 2025.
+  - `the weekend before last` is 7 and 8 June, not the weekend to come; `the Friday before
+    last`, `the Friday after next` and `the weekend after next` too.
+  - `last month but one`, `last quarter but two`, `last Friday but one`, `the next to last
+    month`: April for the first and the last. They were May.
+  - `more than 30 days ago` is everything before 19 May, and `less than 30 days ago`
+    everything after it; `at least`, `at most`, `no more than` and `just over` as well. Each
+    was the one day. They are measured to the day: `more than 3 months ago` is before 18
+    March. "More than" bounds the date at the start of a line, or after a word for something
+    done once: `orders placed more than 30 days ago`. `10% more than a year ago` is still
+    compared with last year.
+  - `5 business days from March 3` is 10 March; it was everything from the 3rd on.
+    `14 March 2025 + 3 business days` is 19 March; it was the 14th.
+  - `H1 and 2 of 2024`, `Q2, 3 of FY25`, `FY25 Q2 and 3`, `2025 week 2 and 3`: each half,
+    quarter or week. The last number was a day, or dropped. `3 of 2024` is no longer the 3rd
+    of January; `day 3 of FY25` is still its third day.
+- **Changes answers.** A count from something that was not read is refused, with the reason:
+  `2 days before the launch`, `3 weeks after delivery`, `a year after the merger`. Each was
+  counted from today, at full confidence. `6 months before`, with nothing after it, is as it
+  was.
+- **Changes answers.** Where such words are seen but not read, the answer is flagged at 0.5:
+  - some of a period's days: `Mondays in March`, `weekdays last week`, and `every Monday in
+    March`, which is still March. `every day in March` is not flagged.
+  - what is left out: `everything but March`, `last month except Monday`. `2026 except Q1`
+    is 2026, and 2026's Q1, both flagged; it was this year's Q1, the 2026 dropped.
+    `2025 excluding VAT` leaves out no days, and is not flagged.
+  - a limit that may mean two things: `we sold more than a year ago`, `more than 2 weeks
+    from now`; and `the weekend of the wedding`, `within 2 weeks after the launch`,
+    `within 2 weeks after 1 April`.
+  - a count from a date of which one number was read: `2 to 3 weeks from 1 April` is still
+    three weeks on.
+  - the other side of a limit: `not placed more than 30 days ago`.
+  - days read as the last of them: `the 2 weeks from 1 April`, `the 3 days before 1
+    April`.
+  - `last fortnight but one`, `last FY but one`, `we closed every ticket last week but one`.
+- **Changes answers.** `newer than 1 March` and `more recent than Q1` are everything after it;
+  they were the day and the quarter. `3 Mondays in June` is how many, not the third.
+- `1 month before 30 March 2025` is 28 February. It was nothing.
+- Two long texts no longer slow parsing: a list of small numbers, `1, 2, 1, 2, ...`, which
+  took over a second for 2,000 characters, and `over 3 days ago` many times over, which took
+  25 seconds for 32,000.
+- `substitute(keep_text=True)` run again on `Q1 vs the quarter before` adds nothing. It wrote
+  the dates of "the quarter before" once more on every pass.
+- A long run of blanks between a month and YTD no longer slows parsing: 4,000 of them took
+  over ten seconds.
 
 ## 2.7.0 — 2026-12-22
 

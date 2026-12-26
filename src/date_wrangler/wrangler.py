@@ -32,6 +32,7 @@ from ._pipeline import (
     _short_years_back,
     _single,
     _take_article,
+    _to_dates_with_an_end,
 )
 from ._prefilter import (
     _ORDER as _ORDER,
@@ -39,6 +40,12 @@ from ._prefilter import (
     _next_rule as _next_rule,
     _scan_pattern,
     _scanner,
+)
+from ._qualifiers import (
+    counts_from_something_unread,
+    is_a_part_number,
+    is_someones_age,
+    years_from_what_is_beside,
 )
 from ._scanning import (
     _MAX_CONFIGS as _MAX_CONFIGS,
@@ -147,14 +154,35 @@ def parse(
     raws = _short_years_back(raws, body)
 
     links = _demote_lists(_link_kinds(raws, body))
+    _to_dates_with_an_end(raws, links, body, day, config)
     _month_years_at_the_end(raws, links, body, config)
+    years_from_what_is_beside(
+        raws, body, lambda raw: _passes_strictness(raw, body, config, raw.start, raw.end)
+    )
     _propagate_year(raws, links)
     moved_back = _periods_moved_back(raws, links, body)
     anchors = _anchors(raws, links, body, day, config, moved_back)
     raws_ok = []
     for idx, raw in enumerate(raws):
-        if raw.rule == "unit_before" and idx not in anchors:
-            # "the year before the merger": before what, it does not say.
+        not_a_date = (
+            "somebody's age, not a date" if is_someones_age(raw, body)
+            else "a part number, not a period" if is_a_part_number(raw, body)
+            else None
+        )
+        if not_a_date is not None:
+            if diagnostics is not None:
+                diagnostics.append(
+                    Diagnostic(
+                        body[raw.start : raw.end], (raw.start, raw.end), raw.rule,
+                        f"{body[raw.start : raw.end]!r} may be {not_a_date}",
+                    )
+                )
+            raws_ok.append(False)
+            continue
+        if (raw.rule == "unit_before" and idx not in anchors) or counts_from_something_unread(
+            raw, body
+        ):
+            # "the year before the merger", "2 days before the launch": a date not given.
             if diagnostics is not None:
                 diagnostics.append(
                     Diagnostic(
@@ -233,6 +261,9 @@ def parse(
     i = 0
     while i < len(raws):
         if i not in kept:
+            if not raws_ok[i]:
+                # "3 weeks after last month": the "after" is the count's, not last month's.
+                floor = max(floor, raws[i].end)
             i += 1
             continue
         j = i
@@ -364,7 +395,8 @@ def _annotate(
     annotated = {_to_bare(lo, removed) for lo, _ in removed}
     inserts: list[tuple[int, str]] = []
     for match in found:
-        hi = match.span[1]
+        # "week 2," takes its comma, and the brackets went before it.
+        hi = match.span[1] - (len(match.text) - len(match.text.rstrip(" \t,")))
         if hi in annotated or match.confidence < min_confidence:
             continue
         dates = render(match.range)
@@ -412,7 +444,7 @@ def _annotations_in(
         inner = m.group(1)
         if not inner:
             continue
-        before = _dates_ending_at(text, m.start(), once)
+        before = _dates_ending_at(_words_before(text, m.start(), out), once)
         if _only_dates(inner, once):
             if next(before, None) is not None:
                 out.append(m.span())
@@ -445,12 +477,25 @@ def _only_dates(s: str, read: Callable[[str], list[DateMatch]]) -> bool:
     return not any(ch.isalnum() for ch in leftover)
 
 
+def _words_before(text: str, at: int, removed: list[tuple[int, int]]) -> str:
+    """The words before ``at``, without the brackets already set aside. "the quarter before"
+    is only a date beside the one it counts from, and in "Q1 (January 2025 to March 2025)
+    vs the quarter before (...)" a bracket is between them. REGRESSION: its own bracket was
+    not seen, and every pass added another."""
+    start = max(0, at - 400)
+    near: list[tuple[int, int]] = []
+    for lo, hi in reversed(removed):
+        if hi <= start:
+            break
+        near.append((max(lo - start, 0), hi - start))
+    return _without(text[start:at], near[::-1])[-200:]
+
+
 def _dates_ending_at(
-    text: str, at: int, read: Callable[[str], list[DateMatch]]
+    head: str, read: Callable[[str], list[DateMatch]]
 ) -> Iterator[DateMatch]:
-    """The dates the last few words before ``at`` end in, each read on its own, the
+    """The dates the last few words of ``head`` end in, each read on its own, the
     shortest first -- lazily, because one is usually all that is asked for."""
-    head = text[max(0, at - 200) : at]
     for start in reversed([w.start() for w in re.finditer(r"\S+", head)][-_WORDS_BACK:]):
         words = head[start:]
         found = read(words)

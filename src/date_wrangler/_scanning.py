@@ -24,6 +24,7 @@ from ._connectors import (
     _Raw,
 )
 from ._prefilter import _ORDER, _RULES_BY_NAME, _next_in, _next_rule, _scanner
+from ._qualifiers import REACH, leaves_some_out
 from ._rules_relative import _NTH_STRICT
 from .config import WranglerConfig
 from .rules import Rule
@@ -269,6 +270,13 @@ def _read_match(
     out.append(_Raw(name, spec, start, end))
 
 
+def _opens_a_line(before: str, start: int) -> bool:
+    """Whether nothing but blanks stands between ``start`` and the start of its line.
+    ``before`` is the text just ahead of it."""
+    said = before.rstrip(" \t")
+    return said[-1] == "\n" if said else start == len(before)
+
+
 def _passes_strictness(
     raw: _Raw, text: str, cfg: WranglerConfig, chain_start: int, chain_end: int
 ) -> bool:
@@ -297,6 +305,10 @@ def _passes_strictness(
     before = text[max(0, chain_start - 32) : chain_start]
     if _CUE.search(before):
         return True
+    if _opens_a_line(before, chain_start) and leaves_some_out(
+        text[chain_end : chain_end + REACH]
+    ):
+        return True  # "2026 except Q1", but not "we sold 2000 except in March"
     # A word that bounds the period is a cue too: "prior to 2012", "2012 onwards".
     # REGRESSION: both were read, then dropped, because a bare year needs a cue.
     if (
@@ -417,6 +429,7 @@ def _joined(prev: _Raw, raw: _Raw, text: str, cfg: WranglerConfig) -> _Raw | Non
     if (
         a.kind is Kind.WEEKDAY
         and a.weekday_span is None
+        and a.count is None
         and _WEEKDAY_GAP.match(gap)
         and _names_a_day(b)
         and not b.is_relative

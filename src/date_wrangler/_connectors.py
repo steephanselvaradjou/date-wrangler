@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from .spec import Kind, Spec
 from .types import Mod
 from .vocab import (
+    BUSINESS_DAYS,
+    COUNT_WORDS,
     MONTH_NAMES,
     UNIT_WORDS,
     WEEKDAY_NAMES,
@@ -129,7 +131,12 @@ _MOD_PREFIXES: tuple[tuple[re.Pattern[str], Mod], ...] = (
     ),
     # Not "post March" without its hyphen: "post March figures" is a verb as often.
     (
-        re.compile(r"\b(?:after|later\s+than|subsequent\s+to|beyond)\s+$", re.IGNORECASE),
+        re.compile(
+            # "newer than 1 March" was 1 March alone.
+            r"\b(?:after|later\s+than|newer\s+than|more\s+recent\s+than|subsequent\s+to"
+            r"|beyond)\s+$",
+            re.IGNORECASE,
+        ),
         Mod.AFTER,
     ),
     (re.compile(r"\bpost-$", re.IGNORECASE), Mod.AFTER),
@@ -192,7 +199,7 @@ def _a_day_from_today(spec: Spec) -> bool:
     """One day named from today -- "today", "tomorrow", "Friday", "next Monday" -- which a
     count can move on from, as it moves on from "15 March". Not a run of weekdays."""
     return spec.kind is Kind.DAY_KEYWORD or (
-        spec.kind is Kind.WEEKDAY and spec.weekday_span is None
+        spec.kind is Kind.WEEKDAY and spec.weekday_span is None and spec.count is None
     )
 
 
@@ -208,23 +215,26 @@ def _names_a_day(spec: Spec) -> bool:
         or spec.day_of_period is not None
         or spec.nth_weekday is not None
     )
-_COUNT_WORD = r"(?:a|an|\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+_COUNT_WORD = rf"(?:\d{{1,3}}|{COUNT_WORDS})"
 #: "two weeks from Friday" counts on from Friday; it does not start there. A duration
 #: ahead of "from" leaves the word for the safety net, which flags the phrase as partial.
 _DURATION_FROM = re.compile(
-    rf"\b{_COUNT_WORD}\s+(?:day|week|fortnight|month|quarter|half|year)s?\s+from\s+$",
+    rf"\b{_COUNT_WORD}\s+(?:(?:day|week|fortnight|month|quarter|half|year)s?|{BUSINESS_DAYS})"
+    r"\s+from\s+$",
     re.IGNORECASE,
 )
 #: "two weeks from 1 April", "two weeks following 1 April", "two weeks past 1 April": the
 #: date moved on by the count. REGRESSION: the count was dropped, and the answer was the
-#: date itself.
+#: date itself. "5 business days from 3 March" steps over weekends and holidays. REGRESSION:
+#: it was everything from the 3rd on.
 _COUNT_ON = re.compile(
-    rf"\b({_COUNT_WORD})\s+({alt(UNIT_WORDS)})\s+(?:from|following|past)\s+$", re.IGNORECASE
+    rf"\b({_COUNT_WORD})\s+({alt(UNIT_WORDS)}|{BUSINESS_DAYS})\s+(?:from|following|past)\s+$",
+    re.IGNORECASE,
 )
 #: "1 April 2024 + 2 weeks", "15 March 2024 minus 3 days", "March 2024 plus a year". Not
 #: a bare "-": "1 April - 15 April" is a span.
 _PLUS_COUNT = re.compile(
-    rf"^\s*(plus|\+|minus)\s*({_COUNT_WORD})\s+({alt(UNIT_WORDS)})\b", re.IGNORECASE
+    rf"^\s*(plus|\+|minus)\s*({_COUNT_WORD})\s+({alt(UNIT_WORDS)}|{BUSINESS_DAYS})\b", re.IGNORECASE
 )
 _PLUS_STARTS = frozenset("+pPmM")
 _COUNT_ON_HINT = re.compile(r"(?:from|following|past)\s+$", re.IGNORECASE)
@@ -435,6 +445,23 @@ _NTH_LEAD = re.compile(
 _NTH_TAIL = re.compile(
     r"^\W*(?:of|in)\s+(?:the\s+)?[a-z]+(?:\s+[a-z]+)?", re.IGNORECASE
 )
+
+
+#: "last MTD March", when last month was not March: the month is left unread.
+_ENDS_IN_LAST_TO_DATE = re.compile(
+    r"^(?:the\s+)?(?:l[mq]td|(?:last|previous|prior|ly|py)\b.*\b[mqw]td)\s*$", re.IGNORECASE
+)
+_THEN_A_MONTH = re.compile(
+    rf"^\s+(?:(?:to|through|until|till|ending)\s+)?(?!may\s+[a-z])(?:{alt(MONTH_NAMES)})\b",
+    re.IGNORECASE,
+)
+#: "March MTD 2024 orders": the month's year, or a count of orders?
+_ENDS_IN_MONTH_TO_DATE = re.compile(
+    rf"\b(?:{alt(MONTH_NAMES)})\s+(?:[ymq]\W?t\W?d\.?|year[\s-]*to[\s-]*date)$", re.IGNORECASE
+)
+_THEN_A_YEAR = re.compile(r"^\.?\s+(?:19|20)\d{2}(?![-/.]?\d)(?!\w)")
+#: "the second last Friday", with nothing it is counted in: of the month, or before last?
+_ORDINAL_THEN = re.compile(r"\bthe\s+(?:second|third|fourth|fifth)[\s-]+$", re.IGNORECASE)
 
 
 def _looks_like_a_person(text: str, start: int, end: int) -> bool:

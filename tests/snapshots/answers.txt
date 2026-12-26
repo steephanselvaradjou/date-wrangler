@@ -3476,7 +3476,7 @@ join 2026-10-08 | March to March 2024 | 'March to March 2024' 2024-03-01..2024-0
 join 2026-10-08 | March - March 2024 | 'March - March 2024' 2024-03-01..2024-03-31 month calendar c=1 ends 2024-03-01..2024-03-31|2024-03-01..2024-03-31
 join 2026-10-08 | March through March 2024 | 'March through March 2024' 2024-03-01..2024-03-31 month calendar c=1 ends 2024-03-01..2024-03-31|2024-03-01..2024-03-31
 join 2026-10-08 | March until March 2024 | 'March until March 2024' 2024-03-01..2024-03-31 month calendar c=1 ends 2024-03-01..2024-03-31|2024-03-01..2024-03-31
-join 2026-10-08 | March vs March 2024 | 'March' 2024-03-01..2024-03-31 month calendar c=1 +compare+ 'March 2024' 2024-03-01..2024-03-31 month calendar c=1
+join 2026-10-08 | March vs March 2024 | 'March' 2026-03-01..2026-03-31 month calendar c=0.7 +compare+ 'March 2024' 2024-03-01..2024-03-31 month calendar c=1
 join 2026-10-08 | between March and March 2024 | 'between March and March 2024' 2024-03-01..2024-03-31 month calendar c=1 ends 2024-03-01..2024-03-31|2024-03-01..2024-03-31
 join 2026-10-08 | March and 15 March | 'March' 2026-03-01..2026-03-31 month calendar c=0.7 +list+ '15 March' 2026-03-15..2026-03-15 day calendar c=0.7
 join 2026-10-08 | March & 15 March | 'March' 2026-03-01..2026-03-31 month calendar c=0.7 +list+ '15 March' 2026-03-15..2026-03-15 day calendar c=0.7
@@ -3809,7 +3809,7 @@ join 2026-10-08 | March 2024 to March | 'March 2024 to March' 2024-03-01..2024-0
 join 2026-10-08 | March 2024 - March | 'March 2024 - March' 2024-03-01..2024-03-31 month calendar c=1 ends 2024-03-01..2024-03-31|2024-03-01..2024-03-31
 join 2026-10-08 | March 2024 through March | 'March 2024 through March' 2024-03-01..2024-03-31 month calendar c=1 ends 2024-03-01..2024-03-31|2024-03-01..2024-03-31
 join 2026-10-08 | March 2024 until March | 'March 2024 until March' 2024-03-01..2024-03-31 month calendar c=1 ends 2024-03-01..2024-03-31|2024-03-01..2024-03-31
-join 2026-10-08 | March 2024 vs March | 'March 2024' 2024-03-01..2024-03-31 month calendar c=1 +compare+ 'March' 2024-03-01..2024-03-31 month calendar c=1
+join 2026-10-08 | March 2024 vs March | 'March 2024' 2024-03-01..2024-03-31 month calendar c=1 +compare+ 'March' 2026-03-01..2026-03-31 month calendar c=0.7
 join 2026-10-08 | between March 2024 and March | 'between March 2024 and March' 2024-03-01..2024-03-31 month calendar c=1 ends 2024-03-01..2024-03-31|2024-03-01..2024-03-31
 join 2026-10-08 | March 2024 and June | 'March 2024' 2024-03-01..2024-03-31 month calendar c=1 +list+ 'June' 2024-06-01..2024-06-30 month calendar c=1
 join 2026-10-08 | March 2024 & June | 'March 2024' 2024-03-01..2024-03-31 month calendar c=1 +list+ 'June' 2024-06-01..2024-06-30 month calendar c=1
@@ -4007,7 +4007,7 @@ join 2026-10-08 | 15 March to 15 March 2024 | '15 March to 15 March 2024' 2024-0
 join 2026-10-08 | 15 March - 15 March 2024 | '15 March - 15 March 2024' 2024-03-15..2024-03-15 day calendar c=1 ends 2024-03-15..2024-03-15|2024-03-15..2024-03-15
 join 2026-10-08 | 15 March through 15 March 2024 | '15 March through 15 March 2024' 2024-03-15..2024-03-15 day calendar c=1 ends 2024-03-15..2024-03-15|2024-03-15..2024-03-15
 join 2026-10-08 | 15 March until 15 March 2024 | '15 March until 15 March 2024' 2024-03-15..2024-03-15 day calendar c=1 ends 2024-03-15..2024-03-15|2024-03-15..2024-03-15
-join 2026-10-08 | 15 March vs 15 March 2024 | '15 March' 2024-03-15..2024-03-15 day calendar c=1 +compare+ '15 March 2024' 2024-03-15..2024-03-15 day calendar c=1
+join 2026-10-08 | 15 March vs 15 March 2024 | '15 March' 2026-03-15..2026-03-15 day calendar c=0.7 +compare+ '15 March 2024' 2024-03-15..2024-03-15 day calendar c=1
 join 2026-10-08 | between 15 March and 15 March 2024 | 'between 15 March and 15 March 2024' 2024-03-15..2024-03-15 day calendar c=1 ends 2024-03-15..2024-03-15|2024-03-15..2024-03-15
 join 2026-10-08 | 15 March and 2023 | '15 March' 2023-03-15..2023-03-15 day calendar c=1 +list+ '2023' 2023-01-01..2023-12-31 year calendar c=0.8
 join 2026-10-08 | 15 March & 2023 | '15 March' 2023-03-15..2023-03-15 day calendar c=1 +list+ '2023' 2023-01-01..2023-12-31 year calendar c=0.8
@@ -4178,7 +4178,7 @@ join 2026-10-08 | 15 March 2024 to 15 March | '15 March 2024 to 15 March' 2024-0
 join 2026-10-08 | 15 March 2024 - 15 March | '15 March 2024 - 15 March' 2024-03-15..2024-03-15 day calendar c=1 ends 2024-03-15..2024-03-15|2024-03-15..2024-03-15
 join 2026-10-08 | 15 March 2024 through 15 March | '15 March 2024 through 15 March' 2024-03-15..2024-03-15 day calendar c=1 ends 2024-03-15..2024-03-15|2024-03-15..2024-03-15
 join 2026-10-08 | 15 March 2024 until 15 March | '15 March 2024 until 15 March' 2024-03-15..2024-03-15 day calendar c=1 ends 2024-03-15..2024-03-15|2024-03-15..2024-03-15
-join 2026-10-08 | 15 March 2024 vs 15 March | '15 March 2024' 2024-03-15..2024-03-15 day calendar c=1 +compare+ '15 March' 2024-03-15..2024-03-15 day calendar c=1
+join 2026-10-08 | 15 March 2024 vs 15 March | '15 March 2024' 2024-03-15..2024-03-15 day calendar c=1 +compare+ '15 March' 2026-03-15..2026-03-15 day calendar c=0.7
 join 2026-10-08 | between 15 March 2024 and 15 March | 'between 15 March 2024 and 15 March' 2024-03-15..2024-03-15 day calendar c=1 ends 2024-03-15..2024-03-15|2024-03-15..2024-03-15
 join 2026-10-08 | 15 March 2024 and 2023 | '15 March 2024' 2024-03-15..2024-03-15 day calendar c=1 +list+ '2023' 2023-01-01..2023-12-31 year calendar c=0.8
 join 2026-10-08 | 15 March 2024 & 2023 | '15 March 2024' 2024-03-15..2024-03-15 day calendar c=1 +list+ '2023' 2023-01-01..2023-12-31 year calendar c=0.8

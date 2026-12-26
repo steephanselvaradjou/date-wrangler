@@ -124,3 +124,24 @@ def test_parsing_a_long_run_of_blanks_takes_linear_time(head, tail, blank):
     parse(text, today=TODAY)
     substitute(text, today=TODAY)
     assert time.perf_counter() - start < 2.0, (head, tail, repr(blank))
+
+
+@pytest.mark.parametrize(
+    "item", ["1, 2, ", "1 and ", "Q1, 2, ", "over ", "2 days before the x ", "over 3 days ago "]
+)
+@pytest.mark.parametrize("tail", ["March 2024", "33 units"])
+def test_a_long_list_takes_linear_time(item, tail):
+    """REGRESSION: a column of small numbers, "1, 2, 1, 2, ...", was read again to its end
+    from every number in it, which took quadratic time. Processor time, and against a
+    list a quarter as long, so a busy machine does not fail it."""
+
+    def cost(chars: int) -> float:
+        text = "sales " + item * (chars // len(item)) + tail
+        start = time.process_time()
+        for _ in range(3):
+            parse(text, today=date(2025, 6, 18))
+        return time.process_time() - start
+
+    cost(500)
+    short, long = cost(2_000), cost(8_000)
+    assert long < 8 * max(short, 0.05), (item, short, long)

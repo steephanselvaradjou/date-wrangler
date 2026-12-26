@@ -71,6 +71,12 @@ def fiscal_year_of(day: date, cal: FiscalCalendar) -> int:
     return start_year + _label_offset(cal)
 
 
+def calendar_year_of(month: int, label: int, cal: FiscalCalendar) -> int:
+    """The calendar year ``month`` falls in within the fiscal year named ``label``."""
+    start = fiscal_year_start(label, cal)
+    return start.year + (1 if month < start.month else 0)
+
+
 def current_fiscal_year(today: date, cal: FiscalCalendar) -> int:
     """The label of the fiscal year in progress on ``today``."""
     return fiscal_year_of(today, cal)
