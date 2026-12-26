@@ -15,7 +15,7 @@ from .config import WranglerConfig
 from .spec import Spec
 from .types import Basis, Grain
 from .vocab import (
-    CARDINALS,
+    COUNT_WORDS,
     FUTURE_WORDS,
     MONTH_NAMES,
     ORDINALS,
@@ -32,7 +32,7 @@ from .vocab import (
 
 _MONTH = alt(MONTH_NAMES)
 _ORD = rf"(?:{alt(ORDINALS)}|\d{{1,2}}(?:st|nd|rd|th)?)"
-_NUM = rf"(?:\d{{1,4}}|{alt(CARDINALS)})"
+_NUM = rf"(?:\d{{1,4}}|{COUNT_WORDS})"
 #: Not a count put on a day: "1 month from today" is a month on, not fiscal month 1, and
 #: "1 quarter from Friday" is not Q1. REGRESSION: both were read as the period, and "from
 #: today" as a second answer, open-ended.

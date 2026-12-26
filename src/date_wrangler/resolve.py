@@ -802,11 +802,13 @@ def _resolve_core(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
     if spec.kind is Kind.TO_DATE:
         return _resolve_to_date(spec, today, cfg, basis)
 
-    if spec.kind is Kind.WEEKDAY:
-        return _resolve_weekday(spec, today, cfg)
-
-    if spec.kind is Kind.WEEKEND:
-        return _resolve_weekend(spec, today)
+    if spec.kind in (Kind.WEEKDAY, Kind.WEEKEND):
+        nearest = (
+            _resolve_weekday(spec, today, cfg)
+            if spec.kind is Kind.WEEKDAY
+            else _resolve_weekend(spec, today)
+        )
+        return _run_of_weeks(nearest, spec)
 
     if spec.kind is Kind.ISO_WEEK:
         if spec.index is None:
@@ -847,10 +849,22 @@ def _resolve_weekday(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
         # Friday is five days in, not four.
         return day_range(week_start + timedelta(days=(spec.index - cfg.week_starts_on) % 7))
     delta = (spec.index - today.weekday()) % 7
+    # Two back is the one before last: "two Fridays ago".
+    weeks_more = timedelta(days=7 * (abs(spec.direction) - 1))
     if spec.direction < 0:
         back = delta - 7 if delta else -7
-        return day_range(today + timedelta(days=back))
-    return day_range(today + timedelta(days=delta or 7))
+        return day_range(today + timedelta(days=back) - weeks_more)
+    return day_range(today + timedelta(days=delta or 7) + weeks_more)
+
+
+def _run_of_weeks(nearest: DateRange, spec: Spec) -> DateRange:
+    """"the last 3 Mondays": from the furthest of them to the ``nearest``."""
+    if spec.count is None or nearest.start is None or nearest.end is None:
+        return nearest
+    weeks = timedelta(days=7 * (spec.count - 1))
+    if spec.direction < 0:
+        return DateRange(nearest.start - weeks, nearest.end, nearest.grain, nearest.basis)
+    return DateRange(nearest.start, nearest.end + weeks, nearest.grain, nearest.basis)
 
 
 def _resolve_weekend(spec: Spec, today: date) -> DateRange:

@@ -713,7 +713,7 @@ SECTIONS: list[tuple[str, date, WranglerConfig, list[tuple[str, str]]]] = [
         ("2 yrs ago", "2024"),
         ("3 mos ago", "2026-07"),
         ("6 wks ago", "2026-08-31..2026-09-06"),
-        ("between 2 and 5 years ago", "~"),
+        ("between 2 and 5 years ago", "2021..2024"),
         ("on the 31st of December last year", "2025-12-31"),
         ("2nd March last year", "2025-03-02"),
         ("Monday to Friday last week", "2026-10-05..2026-10-09"),

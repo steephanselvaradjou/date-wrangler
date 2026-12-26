@@ -429,6 +429,7 @@ def _joined(prev: _Raw, raw: _Raw, text: str, cfg: WranglerConfig) -> _Raw | Non
     if (
         a.kind is Kind.WEEKDAY
         and a.weekday_span is None
+        and a.count is None
         and _WEEKDAY_GAP.match(gap)
         and _names_a_day(b)
         and not b.is_relative

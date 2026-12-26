@@ -516,6 +516,8 @@ def _part_of_day(raw: _Raw, body: str) -> str | None:
             f"read {text!r} as the date alone: the window may run either side of it, or "
             "only after it"
         )
+    if raw.rule == "last_days" and raw.spec.count != 1:
+        return f"read {text!r} as all the days from the first of them to the last"
     if raw.rule != "part_of_day":
         return None
     return f"read {text!r} as today: date-wrangler answers in whole days"

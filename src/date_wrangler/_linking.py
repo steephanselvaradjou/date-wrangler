@@ -400,6 +400,10 @@ def _is_dated_day(spec: Spec) -> bool:
 # ---------------------------------------------------------------------------
 
 
+#: Enough for "one hundred and seventy-seven business days following".
+_COUNT_REACH = 64
+
+
 def _counted_on(raw: _Raw, text: str, floor: int) -> _Raw | None:
     """The date moved by a count written around it: "two weeks from 1 April", "1 April +
     2 weeks", "15 March minus 3 days". None when there is no such count."""
@@ -408,9 +412,9 @@ def _counted_on(raw: _Raw, text: str, floor: int) -> _Raw | None:
         return None
     if spec.is_relative and not _a_day_from_today(spec):
         return None
-    window = max(floor, raw.start - 32)
+    window = max(floor, raw.start - _COUNT_REACH)
     # The patterns only where they could match: most dates have neither.
-    tail = text[raw.end : raw.end + 24]
+    tail = text[raw.end : raw.end + _COUNT_REACH]
     after = _PLUS_COUNT.match(tail) if tail.lstrip()[:1] in _PLUS_STARTS else None
     if after is not None:
         sign, count_word, unit_word = after.groups()

@@ -41,7 +41,12 @@ from ._prefilter import (
     _scan_pattern,
     _scanner,
 )
-from ._qualifiers import counts_from_something_unread, years_from_what_is_beside
+from ._qualifiers import (
+    counts_from_something_unread,
+    is_a_part_number,
+    is_someones_age,
+    years_from_what_is_beside,
+)
 from ._scanning import (
     _MAX_CONFIGS as _MAX_CONFIGS,
     _MAX_READINGS as _MAX_READINGS,
@@ -159,6 +164,21 @@ def parse(
     anchors = _anchors(raws, links, body, day, config, moved_back)
     raws_ok = []
     for idx, raw in enumerate(raws):
+        not_a_date = (
+            "somebody's age, not a date" if is_someones_age(raw, body)
+            else "a part number, not a period" if is_a_part_number(raw, body)
+            else None
+        )
+        if not_a_date is not None:
+            if diagnostics is not None:
+                diagnostics.append(
+                    Diagnostic(
+                        body[raw.start : raw.end], (raw.start, raw.end), raw.rule,
+                        f"{body[raw.start : raw.end]!r} may be {not_a_date}",
+                    )
+                )
+            raws_ok.append(False)
+            continue
         if (raw.rule == "unit_before" and idx not in anchors) or counts_from_something_unread(
             raw, body
         ):

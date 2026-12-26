@@ -102,6 +102,7 @@ from ._rules_dates import (
     _TD_UNTIL,
     _TD_YTD,
     _TO_DATE,
+    _TRAILING,
     _p_close_of_business,
     _p_decade,
     _p_fy_range,
@@ -121,13 +122,21 @@ from ._rules_idioms import (
     _AGE_BOUND,
     _BUT_ONE,
     _DAY_BEFORE_LAST,
+    _DAYS_AGO,
     _HALF_COMMA,
     _HALF_LIST,
+    _LAST_DAYS,
+    _OLDER_THAN,
+    _SPAN_AGO,
     _YEAR_THEN_LIST,
     _p_age_bound,
     _p_but_one,
     _p_day_before_last,
+    _p_days_ago,
     _p_half_list,
+    _p_last_days,
+    _p_older_than,
+    _p_span_ago,
     _p_year_then_list,
 )
 from ._rules_periods import (
@@ -365,7 +374,7 @@ RULES: tuple[Rule, ...] = (
         rf"(?!{_QUANTITY}))\b",
         _p_period_ending,
     ),
-    Rule("trailing_months", r"\b(?:ttm|ltm|[tl]\d{1,2}m)\b", _p_trailing_months),
+    Rule("trailing_months", rf"\b{_TRAILING}\b", _p_trailing_months),
     # Before "half" and "quarter": "first half of March" opens with something the half
     # rule will happily claim as fiscal H1, throwing the month away.
     # Hours, minutes and seconds: matched only to be declined with a reason.
@@ -422,7 +431,11 @@ RULES: tuple[Rule, ...] = (
     # and leave the rest.
     Rule("but_one", rf"\b{_BUT_ONE}", _p_but_one),
     Rule("day_before_last", rf"\b(?:the\s+)?{_DAY_BEFORE_LAST}", _p_day_before_last),
+    Rule("days_ago", rf"\b{_DAYS_AGO}\b", _p_days_ago),
+    Rule("last_days", rf"\b{_LAST_DAYS}", _p_last_days),
     Rule("weekend", rf"\b(?:(?:this|{_DIRWORD})\s+)?(?:weekend|wknd)\b", _p_weekend),
+    # Ahead of the rules that take a count alone, and would drop the first of the two.
+    Rule("span_ago", rf"\b{_SPAN_AGO}\b", _p_span_ago),
     Rule(
         "in_future",
         # Not a year with "year" after it, which no one counts in: in "in 2024 year end",
@@ -514,7 +527,9 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "nth_weekday",
         # "Mondays" too, for a list of them: "the 2nd and 3rd Mondays of March".
-        rf"\b(?:the\s+)?{_NTH}\s+(?:{_WEEKDAY_ALT})s?\.?{_NTH_OF}{_NTH_TARGET}\b",
+        # But "3 Mondays in June" is how many. REGRESSION: it was the third.
+        rf"\b(?:the\s+)?(?!\d+\s+(?:{_WEEKDAY_ALT})s\b){_NTH}\s+(?:{_WEEKDAY_ALT})s?\.?"
+        rf"{_NTH_OF}{_NTH_TARGET}\b",
         _p_nth_weekday,
     ),
     # After edge_day, which keeps "the last day of", and ahead of relative, fiscal_month
@@ -572,6 +587,7 @@ RULES: tuple[Rule, ...] = (
     _from_tokens("month_ordinal_word"),
     # Before "fiscal_month": both open with a bare number, and "3 months ago" would
     # otherwise read as "the 3rd month".
+    Rule("older_than", rf"\b{_OLDER_THAN}\b", _p_older_than),
     Rule("age_bound", rf"\b{_AGE_BOUND}\b", _p_age_bound),
     Rule("ago", rf"\b{_COUNT}\s+{_UNIT}\s+(?:{_AGO_WORDS})\b", _p_ago),
     # Singular "month" only: an ordinal position is "the third month", never "months".

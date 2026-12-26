@@ -11,19 +11,22 @@ from collections.abc import Callable
 from ._connectors import _Raw
 from ._rules_idioms import _NO_QUANTITY_BEFORE
 from .spec import Kind
+from .types import Grain
 from .vocab import (
     BUSINESS_DAYS as _BIZ,
     CARDINALS,
+    COUNT_WORDS,
     MONTH_NAMES,
     UNIT_WORDS,
     WEEKDAY_DISPLAY,
+    WEEKDAYS,
     alt,
 )
 
 #: How much text either side is looked at: enough for the longest phrase below.
 REACH = 48
 
-_COUNT = rf"(?:\d{{1,4}}|{alt(CARDINALS)})"
+_COUNT = rf"(?:\d{{1,4}}|{COUNT_WORDS})"
 _DAY_NAMES = "|".join(day.lower() for day in WEEKDAY_DISPLAY)
 #: Days picked out of a period: "Mondays", "weekdays", "business days".
 _SOME_DAYS = rf"(?:(?:{_DAY_NAMES}|weekday|weekend)s|{_BIZ})"
@@ -57,11 +60,111 @@ def counts_from_something_unread(raw: _Raw, text: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Refused: how old someone is
+# ---------------------------------------------------------------------------
+
+#: Near one of these an age is a living thing's, in any unit.
+_YOUNG = re.compile(
+    r"\b(?:bab(?:y|ies)|infants?|newborns?|toddlers?|kids?|child(?:ren)?|pupp(?:y|ies)|pups?"
+    r"|kittens?|cal(?:f|ves)|lambs?|animals?|patients?|he|she|son|daughter)\b",
+    re.IGNORECASE,
+)
+#: "Must be at least 8 weeks old": of whom, it does not say.
+_MUST_BE = re.compile(r"\b(?:must|should|has\s+to|have\s+to)\s+be\s$", re.IGNORECASE)
+#: And near one of these, in years.
+_PEOPLE = re.compile(
+    r"\b(?:(?:user|customer|client|member|person|employee|student|applicant|candidate|driver"
+    r"|visitor|guest|player|adult|teenager|voter|resident|parent|boy|girl)s?"
+    r"|people|men|women|man|woman|anyone|everyone|someone|those|who)\b",
+    re.IGNORECASE,
+)
+#: In years it is most often somebody's age, unless it is said of something kept.
+_KEPT = re.compile(
+    r"\b(?:(?:record|file|document|doc|invoice|order|ticket|account|log|backup|email|message|post"
+    r"|transaction|payment|loan|lead|contract|row|item|asset|case|claim|job|build|commit|issue"
+    r"|photo|image|snapshot|statement|receipt|bill|debt|balance|report|version|archive"
+    r"|session|subscription|partition|table|event|request|note)s?"
+    r"|data|documentation|entry|entries|policy|policies|branch(?:es)?|anything|everything|created|dated|delete|remove|purge)\b",
+    re.IGNORECASE,
+)
+
+
+def _last_end(pattern: re.Pattern[str], text: str) -> int:
+    """Where the last match of ``pattern`` ends, or -1."""
+    return max((m.end() for m in pattern.finditer(text)), default=-1)
+
+
+def is_someones_age(raw: _Raw, text: str) -> bool:
+    """Whether "older than 18 years" says how old somebody is, and names no date.
+
+    The nearest word says whose age it is: the records of "patient records older than 7
+    years", and the users of "accounts of users older than 18 years"."""
+    if raw.rule != "older_than":
+        return False
+    before = text[max(0, raw.start - REACH) : raw.start]
+    kept = _last_end(_KEPT, before)
+    if _last_end(_YOUNG, before) > kept or (kept < 0 and _MUST_BE.search(before)):
+        return True
+    if raw.spec.shift is None or raw.spec.shift[1] is not Grain.YEAR:
+        return False
+    if kept >= 0:
+        return _last_end(_PEOPLE, before) > kept
+    alone = not before.strip() and not text[raw.end : raw.end + REACH].strip(" .!?")
+    return not alone or text[: raw.end].endswith(("old", "OLD", "Old"))
+
+
+# ---------------------------------------------------------------------------
+# Refused: a part number
+# ---------------------------------------------------------------------------
+
+_A_FIGURE = (
+    r"(?:sales|revenue|turnover|profit|margin|income|expenses?|spend(?:ing)?|costs?|bookings"
+    r"|billings|refunds|returns|arr|mrr|gmv|dau|wau|mau|(?:active\s+)?(?:users|customers)|active"
+    r"|sign-?ups|churn|retention|engagement|traffic|sessions|visits|(?:page)?views|impressions"
+    r"|clicks|conversions?|installs|downloads|transactions|orders|tickets|leads|deals|growth"
+    r"|usage|volume|demand|uptime|latency|errors|incidents|average|avg|mean|total|sum|count|rate"
+    r"|trend|performance|rolling|trailing)"
+)
+_A_CODE = r"(?:ttm|ltm|[tl]\d{1,3}[dwmqy])"
+_VERSUS = r"(?:vs\.?|versus|against|compared\s+(?:to|with))"
+_FIGURE_BEFORE = re.compile(
+    rf"\b(?:{_A_FIGURE}\s?[\s(,:]\s?(?:(?:in|for|over|during|of|by)\s)?(?:the\s)?(?:last\s)?"
+    rf"|{_A_CODE}\s{_VERSUS}\s)$",
+    re.IGNORECASE,
+)
+_FIGURE_AFTER = re.compile(rf"\s(?:{_A_FIGURE}|{_VERSUS}\s{_A_CODE})\b", re.IGNORECASE)
+#: And no name of a thing next: "orders for L30D brackets".
+_NO_THING_AFTER = re.compile(
+    rf"\s*(?:$|[^\w\s-]|\n|(?:and|or|by|for|in|from|to|per|with|where|only|is|was|are|were"
+    rf"|{_VERSUS})(?!\w))",
+    re.IGNORECASE,
+)
+
+
+def is_a_part_number(raw: _Raw, text: str) -> bool:
+    """Whether "L30D" may be a part, or "L4W" a postcode: it is the last 30 days only by
+    itself or beside a figure, "revenue L30D". Months are left: "L3M" names little else."""
+    match = text[raw.start : raw.end].lower()
+    if raw.rule != "trailing_months" or match[-1:] == "m":
+        return False
+    before, after = text[max(0, raw.start - REACH) : raw.start], text[raw.end : raw.end + REACH]
+    if not before.strip() and not after.strip(" .!?"):
+        return False
+    if _FIGURE_AFTER.match(after) and not before.endswith("-"):
+        return False
+    return not (_FIGURE_BEFORE.search(before) and _NO_THING_AFTER.match(after))
+
+
+# ---------------------------------------------------------------------------
 # Flagged: read, but not all of it
 # ---------------------------------------------------------------------------
 
 #: A match that is a count: "3 weeks ago", "2 weeks from now", "3 days before 15 March".
-_IS_A_COUNT = re.compile(rf"{_COUNT}\s+(?:{alt(UNIT_WORDS)}|{_BIZ})\b", re.IGNORECASE)
+_IS_A_COUNT = re.compile(
+    rf"{_COUNT}\s+(?:(?:{alt(UNIT_WORDS)}|{_BIZ})\b"
+    rf"|(?:{alt(WEEKDAYS)}|weekend|wknd)s?\s+(?:ago|from\s+now)\b)",
+    re.IGNORECASE,
+)
 #: "over" after these is the verb's: "she took over 2 years ago".
 _VERBS_OVER = "".join(
     rf"(?<!\b{w}\s)" for w in (
@@ -73,16 +176,17 @@ _VERBS_OVER = "".join(
 )  # fmt: skip
 _LIMIT_BEFORE = re.compile(
     rf"\b(?:{_NO_QUANTITY_BEFORE}(?:more|less|fewer)\s+than|at\s+least|at\s+most"
+    r"|(?:older|newer|younger|more\s+recent)\s+than"
     rf"|{_VERBS_OVER}(?:over|under))\s$",
     re.IGNORECASE,
 )
-#: "2 to 3 weeks ago", "5 or 6 days from 1 April": the first number was dropped. And the
-#: twenty of "twenty-five days ago", which was five.
-_NUMBER = rf"(?:\d{{1,3}}|{alt(w for w in CARDINALS if w not in ('a', 'an'))})"
+#: "2 to 3 weeks from 1 April", "5 or 6 days after it": the first number was dropped. And the
+#: thousand of "a thousand and five days ago", which was five.
+_NUMBER = rf"(?:\d{{1,3}}|(?!an?\b){COUNT_WORDS})"
 _FIRST_OF_TWO = re.compile(
     # Not "invoice 77 - 2 weeks ago", nor "he is 45 and 2 years ago he moved".
     rf"(?:\b{_NUMBER}(?:[-\u2013]|\s(?:to|or)\s)|^\s*{_NUMBER}\s[-\u2013]\s)$"
-    r"|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred(?:\s+and)?)[\s-]$",
+    r"|\b(?:hundred|thousand)(?:\s+and)?\s$",
     re.IGNORECASE,
 )
 #: "within 5 business days from 3 March", "the 2 weeks from 1 April": all of the days up to
@@ -93,6 +197,12 @@ _A_STRETCH = re.compile(
     re.IGNORECASE,
 )
 _WITHIN_BEFORE = re.compile(r"\b(?:within|up\s+to)\s$", re.IGNORECASE)
+#: "aren't older than 90 days", "not placed more than 30 days ago": the other side of it.
+_IS_A_LIMIT = re.compile(
+    r"(?:more|less|fewer|older|newer|younger|over|under|well|just|slightly|at\s+(?:least|most))\b",
+    re.IGNORECASE,
+)
+_NOT_BEFORE = re.compile(r"(?:\b(?:not|never|cannot)|n['\u2019]t)\s(?:\w+\s)?$", re.IGNORECASE)
 #: "sales excluding March", "every month but March", "all but Q1".
 _LEAVES_OUT = r"(?:excluding|excl\.?|except(?:ing)?|apart\s+from|aside\s+from|other\s+than)"
 _LEFT_OUT_BEFORE = re.compile(
@@ -128,8 +238,9 @@ _NOT_COUNTED = r"(?<!\d\s)" + "".join(
 #: "Mondays in March", "weekdays last week", "every Monday in March": not all of March. But
 #: "how many Mondays in March" asks about all of it, and "took 5 business days in March".
 _SOME_DAYS_BEFORE = re.compile(
-    rf"{_NOT_COUNTED}\b(?:{_SOME_DAYS}"
-    rf"|(?:every|each)\s+(?:other\s+)?(?:{_DAY_NAMES}|weekday|weekend|{_BIZ}))"
+    rf"\b(?:{_NOT_COUNTED}{_SOME_DAYS}"
+    rf"|(?:every|each)\s+(?:other\s+)?(?:{_DAY_NAMES}|weekday|weekend|{_BIZ})"
+    rf"|(?:first|last|final)\s+{_COUNT}\s+(?:{_DAY_NAMES}|weekend)s)"
     r"\s(?:(?:in|of|during|for|over|from|throughout)\s)?(?:the\s)?$",
     re.IGNORECASE,
 )
@@ -239,6 +350,8 @@ def unread_beside(
         if found is None:
             stretch = _A_STRETCH_BEFORE if _A_STRETCH.match(match) else _WITHIN_BEFORE
             found = stretch.search(before)
+    if found is None and _IS_A_LIMIT.match(match):
+        found = _NOT_BEFORE.search(before)
     if found is None and not bounded:
         found = _LEFT_OUT_BEFORE.search(lead)
     if found is None and _STARTS_AS_A_BOUND.match(match):

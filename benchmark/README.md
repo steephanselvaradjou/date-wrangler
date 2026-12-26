@@ -65,9 +65,9 @@ dateparser 1.5.1 (language detection on, its default settings otherwise).
 | fiscal (April, July and October years) | 42 | 42 | 0 |
 | span (`Dec 2025 to Feb 2026`, `Q2-Q3 2025`) | 13 | 13 | 0 |
 | counted (`a week from today`, `a fortnight ago`) | 20 | 20 | 15 |
-| other forms (times, holidays, other languages) | 18 | 8 | 10 |
+| other forms (times, holidays, other languages) | 18 | 9 | 10 |
 | not a date (`version 2.0.1`, `room 1204`) | 10 | 10 | 10 |
-| **all** | **392** | **382** | **164** |
+| **all** | **392** | **383** | **164** |
 
 This is not a contest dateparser was built for. It returns one instant, so a phrase that
 means a week, a quarter or "everything since March" can only be scored as wrong, and that is
@@ -83,7 +83,7 @@ Every case it misses is listed in `tests/test_benchmark_corpus.py`, and the test
 that list goes stale in either direction.
 
 - **Not read at all**: `Christmas 2026`, `New Year's Day 2025`, `the 20th`,
-  `two Fridays ago`, and other languages (`15 de marzo de 2024`, `15. März 2024`,
+  and other languages (`15 de marzo de 2024`, `15. März 2024`,
   `15 mars 2024`, `avant-hier`, `pasado mañana`).
 - **`end of next month`** is read as the last ten days of January, not its last day.
 

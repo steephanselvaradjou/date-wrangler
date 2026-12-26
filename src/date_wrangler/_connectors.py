@@ -11,6 +11,7 @@ from .spec import Kind, Spec
 from .types import Mod
 from .vocab import (
     BUSINESS_DAYS,
+    COUNT_WORDS,
     MONTH_NAMES,
     UNIT_WORDS,
     WEEKDAY_NAMES,
@@ -130,7 +131,12 @@ _MOD_PREFIXES: tuple[tuple[re.Pattern[str], Mod], ...] = (
     ),
     # Not "post March" without its hyphen: "post March figures" is a verb as often.
     (
-        re.compile(r"\b(?:after|later\s+than|subsequent\s+to|beyond)\s+$", re.IGNORECASE),
+        re.compile(
+            # "newer than 1 March" was 1 March alone.
+            r"\b(?:after|later\s+than|newer\s+than|more\s+recent\s+than|subsequent\s+to"
+            r"|beyond)\s+$",
+            re.IGNORECASE,
+        ),
         Mod.AFTER,
     ),
     (re.compile(r"\bpost-$", re.IGNORECASE), Mod.AFTER),
@@ -193,7 +199,7 @@ def _a_day_from_today(spec: Spec) -> bool:
     """One day named from today -- "today", "tomorrow", "Friday", "next Monday" -- which a
     count can move on from, as it moves on from "15 March". Not a run of weekdays."""
     return spec.kind is Kind.DAY_KEYWORD or (
-        spec.kind is Kind.WEEKDAY and spec.weekday_span is None
+        spec.kind is Kind.WEEKDAY and spec.weekday_span is None and spec.count is None
     )
 
 
@@ -209,7 +215,7 @@ def _names_a_day(spec: Spec) -> bool:
         or spec.day_of_period is not None
         or spec.nth_weekday is not None
     )
-_COUNT_WORD = r"(?:a|an|\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+_COUNT_WORD = rf"(?:\d{{1,3}}|{COUNT_WORDS})"
 #: "two weeks from Friday" counts on from Friday; it does not start there. A duration
 #: ahead of "from" leaves the word for the safety net, which flags the phrase as partial.
 _DURATION_FROM = re.compile(

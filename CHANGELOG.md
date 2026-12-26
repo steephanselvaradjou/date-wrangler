@@ -9,8 +9,32 @@ The full notes for each release, with examples, are on the
 
 ## 2.7.1 — 2026-12-26
 
+### Added
+
+The examples are as of Wednesday 18 June 2025.
+
+- Counted weekdays: `two Fridays ago` is 6 June, and `two weekends from now` 5 and 6 July.
+  `the last 3 Mondays` and `last 2 weekends` are the whole span from the first to the last,
+  flagged at 0.5, since the days between are not meant.
+- Counts in words above twelve: `twenty days ago`, `last thirty days`, `one hundred and eighty
+  days from 1 April`. **Changes answers** where the last word was read alone:
+  `twenty-five days ago` was 5 days ago.
+- `2 to 3 weeks ago`, `2-3 weeks ago`, `between 2 and 3 weeks ago` and `in 2 to 3 weeks` are the
+  whole span, and `5 or 6 days ago` is two days. **Changes answers**: the first number was
+  dropped. Where it may be something else's, `gate 4 or 5 days ago`, or a word before them is
+  not read, `since 2 to 3 weeks ago`, the second is still read alone and flagged at 0.5.
+- `older than 90 days`, `newer than 30 days` and `more than 90 days old` are everything before
+  or after that day, as `more than 90 days ago` is. What may be somebody's age, `older than 18
+  years`, is refused with that reason unless it is all there is, or said of something kept:
+  `records older than 7 years`.
+- `L30D`, `L7D`, `L4W`, `L4Q`, `L5Y`, by themselves or beside a figure: `revenue L30D`,
+  `L30D churn`. Anywhere else, `part no. L30D`, one may be a part number or a postcode, and is
+  refused with that reason.
+
 ### Fixed
 
+- **Changes answers.** `3 days after the Monday before last` counts from that Monday. It
+  counted from last Monday, a week late.
 - **Changes answers.** A year to date with an end after "to", and no year written, ends at
   the latest one begun rather than one still to come. Asked in June 2025,
   `YTD to September` is January to September 2024, as `YTD September` and
@@ -92,11 +116,14 @@ The full notes for each release, with examples, are on the
   - a limit that may mean two things: `we sold more than a year ago`, `more than 2 weeks
     from now`; and `the weekend of the wedding`, `within 2 weeks after the launch`,
     `within 2 weeks after 1 April`.
-  - a count of which one number was read: `2 to 3 weeks ago` is still 3 weeks ago, and
-    `twenty-five days ago` still 5 days ago. Both were at full confidence.
+  - a count from a date of which one number was read: `2 to 3 weeks from 1 April` is still
+    three weeks on.
+  - the other side of a limit: `not placed more than 30 days ago`.
   - days read as the last of them: `the 2 weeks from 1 April`, `the 3 days before 1
     April`.
   - `last fortnight but one`, `last FY but one`, `we closed every ticket last week but one`.
+- **Changes answers.** `newer than 1 March` and `more recent than Q1` are everything after it;
+  they were the day and the quarter. `3 Mondays in June` is how many, not the third.
 - `1 month before 30 March 2025` is 28 February. It was nothing.
 - Two long texts no longer slow parsing: a list of small numbers, `1, 2, 1, 2, ...`, which
   took over a second for 2,000 characters, and `over 3 days ago` many times over, which took

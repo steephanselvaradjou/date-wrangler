@@ -416,11 +416,7 @@ def test_but_one_that_may_be_the_period_is_flagged(text: str, dates: str) -> Non
         ("the 5 business days from 3 March", "2025-03-10..2025-03-11"),
         ("2 to 3 weeks from 1 April", "2025-04-22..2025-04-23"),
         ("the 2 weeks from 1 April", "2025-04-15..2025-04-16"),
-        ("2 to 3 weeks ago", "2025-05-26..2025-06-02"),
-        ("2 - 3 weeks ago", "2025-05-26..2025-06-02"),
-        ("twenty-five days ago", "2025-06-13..2025-06-14"),
         ("the 3 days before 1 April", "2025-03-29..2025-03-30"),
-        ("5 or 6 days ago", "2025-06-12..2025-06-13"),
     ],
 )
 def test_a_stretch_read_as_its_last_day_is_flagged(text: str, dates: str) -> None:

@@ -452,23 +452,37 @@ _TD_TARGET = (
 )
 
 
+#: "L3M", "L30D", "L4W", "L4Q", "L5Y". Not "L1D" or "L2D", a cache and its like; nor "T10Y", a
+#: bond; nor the front half of a postcode, "L4W 1S9".
+_TRAILING = (
+    r"(?:ttm|ltm|(?:[tl]\d{1,2}m|[tl]\d{2,3}d|l[357]d|l\d{1,2}[wqy]|t\d{1,2}q)"
+    r"(?!\s*\d[a-z]\d))"
+)
+_TRAILING_UNITS = {
+    "d": Grain.DAY, "w": Grain.WEEK, "m": Grain.MONTH, "q": Grain.QUARTER, "y": Grain.YEAR,
+}
+
+
 def _p_trailing_months(text: str, cfg: WranglerConfig) -> Spec | None:
-    """Reporting shorthand: TTM, LTM, T12M, L3M."""
+    """Reporting shorthand: TTM, LTM, T12M, L3M, and L30D, L4W, L4Q, L5Y."""
     low = text.strip().lower()
+    unit = Grain.MONTH
     if low in ("ttm", "ltm"):
         count = 12
     else:
-        m = re.fullmatch(r"[tl](\d{1,2})m", low)
+        m = re.fullmatch(r"[tl](\d{1,3})([dwmqy])", low)
         if not m:
             return None
-        count = int(m.group(1))
-    if not 1 <= count <= 60:
+        count, unit = int(m.group(1)), _TRAILING_UNITS[m.group(2)]
+    if not 1 <= count <= (999 if unit is Grain.DAY else 60):
         return None
+    if unit is Grain.DAY:
+        return Spec(Kind.RELATIVE, count=count, unit=unit, direction=-1)  # "last 30 days"
     # Always anchored: TTM is the last twelve *completed* months, which is the whole
     # reason the figure gets quoted. Rolling it would make it incomparable period to
     # period, so this ignores the configured default rather than following it.
     return Spec(
-        Kind.RELATIVE, count=count, unit=Grain.MONTH, direction=-1, anchor=Anchor.ANCHORED
+        Kind.RELATIVE, count=count, unit=unit, direction=-1, anchor=Anchor.ANCHORED
     )
 
 

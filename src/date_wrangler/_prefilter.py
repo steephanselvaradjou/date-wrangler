@@ -16,6 +16,7 @@ from .vocab import (
     MONTH_NAMES,
     PAST_WORDS,
     UNIT_WORDS,
+    WEEKDAY_DISPLAY,
     WEEKDAY_NAMES,
     alt,
 )
@@ -32,6 +33,7 @@ _TRIGGERS = (
     | set(PAST_WORDS)
     | set(FUTURE_WORDS)
     | set(WEEKDAY_NAMES)
+    | {f"{day.lower()}s" for day in WEEKDAY_DISPLAY}  # "two Fridays from now"
     | {
         "q", "qtr", "qtrs", "h", "fy", "cy", "ytd", "mtd", "qtd",
         "this", "current", "present", "today", "yesterday", "tomorrow",
@@ -40,7 +42,7 @@ _TRIGGERS = (
         # Phrases whose only trigger is the word itself: a bare "weekend" or "EOM"
         # carries no digit and no unit word, so without these it never reaches the
         # scanner at all.
-        "weekend", "eom", "eoq", "eoy", "eow", "eod", "cob", "eob", "fye",
+        "weekend", "weekends", "eom", "eoq", "eoy", "eow", "eod", "cob", "eob", "fye",
         "wk", "cw", "kw",
         "beginning", "start", "early", "mid", "middle", "late", "end", "close",
         # Read only to say why they are not answered: "an hour ago" has no other trigger.

@@ -17,6 +17,7 @@ __all__ = [
     "WEEKDAY_DISPLAY",
     "MONTH_DISPLAY",
     "CARDINALS",
+    "COUNT_WORDS",
     "ORDINALS",
     "UNIT_WORDS",
     "UNIT_SCALE",
@@ -61,6 +62,23 @@ CARDINALS: dict[str, int] = {
     # "a month ago" is one month ago. Nobody writes "one month ago" out loud.
     "a": 1, "an": 1,
 }
+
+_TEENS = {
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19,
+}
+_TENS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90,
+}
+_DIGITS = "(?:one|two|three|four|five|six|seven|eight|nine)"
+_UNDER_A_HUNDRED = (
+    rf"(?:(?:{'|'.join(_TENS)})(?:[\s-]{_DIGITS}\b)?|{'|'.join(_TEENS)}|ten|eleven|twelve|{_DIGITS})"
+)
+#: A count in words: "three", "fifteen", "twenty-five", "a hundred", "one hundred and eighty".
+COUNT_WORDS = (
+    rf"(?:(?:an?|{_DIGITS})\s+hundred(?:\s+(?:and\s+)?{_UNDER_A_HUNDRED}\b)?|{_UNDER_A_HUNDRED}|an?)"
+)
 
 #: "business day", "working days", "trading day". Weekend and holidays come from config.
 BUSINESS_DAY_WORD = r"(?:business|working|trading|work|biz)"
@@ -179,7 +197,25 @@ def word_to_int(text: str) -> int | None:
         return int(low)
     if COUPLE.fullmatch(low):
         return 2
-    return None
+    return _sum_of_words(low)
+
+
+def _sum_of_words(low: str) -> int | None:
+    """"twenty-five" is 25, "one hundred and eighty" is 180. None for anything else."""
+    hundreds, said, rest = low.partition("hundred")
+    if said:
+        count = CARDINALS.get(hundreds.strip())
+        if count is None:
+            return None
+        rest = rest.strip().removeprefix("and ").strip()
+        below = word_to_int(rest) if rest else 0
+        return None if below is None else count * 100 + below
+    if low in _TEENS:
+        return _TEENS[low]
+    tens, _, ones = low.replace("-", " ").partition(" ")
+    if tens not in _TENS or ones in ("a", "an") or (ones and ones not in CARDINALS):
+        return None
+    return _TENS[tens] + (CARDINALS[ones] if ones else 0)
 
 
 def ordinal_to_int(text: str) -> int | None:
