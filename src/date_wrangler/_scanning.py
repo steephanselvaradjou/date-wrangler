@@ -24,7 +24,7 @@ from ._connectors import (
 )
 from ._prefilter import _ORDER, _RULES_BY_NAME, _lowered, _next_rule
 from ._qualifiers import REACH, leaves_some_out
-from ._rule_parts import _ENDS_THERE, _GO_WITH_A_YEAR
+from ._rule_parts import _ENDS_THERE, _GO_WITH_A_YEAR, _MARKED_YEAR, _REL_YEAR
 from ._rules_relative import _NTH_STRICT
 from .config import WeekNumbering, WranglerConfig
 from .rules import Rule
@@ -93,7 +93,7 @@ def _scan(text: str, cfg: WranglerConfig, diags: list[Diagnostic] | None) -> lis
 #: A unit or weekday an ordinal counts: what follows the "3rd" of "3rd weeks of January".
 _COUNTED_UNIT = (
     r"(?:days?|weeks?|wks?|fortnights?|months?|mths?|mnths?|quarters?|qtrs?|halves|halfs?"
-    rf"|{alt(WEEKDAY_NAMES)}s?)"
+    rf"|weekends?|wknds?|{alt(WEEKDAY_NAMES)}s?)"
 )
 #: A match that opens with an ordinal and its unit: "3rd weeks of January", "the second
 #: quarter of 2024", "last Mondays of March". The ordinal's place, and what follows it.
@@ -499,6 +499,14 @@ _THEN_YEARS_AGO = re.compile(r"^[ \t]+(?:of[ \t]+)?$", re.IGNORECASE)
 _TAKES_THE_YEAR = re.compile(rf"\b(?:{'|'.join(_GO_WITH_A_YEAR)}|vs\.)\s+$", re.IGNORECASE)
 _AFTER_THE = re.compile(r"\bthe\s+$", re.IGNORECASE)
 _NOTHING_NEXT = re.compile(_ENDS_THERE, re.IGNORECASE)
+#: Before "last year Q1 sales", the same kind of period set against it: "this year Q1 vs".
+_A_QUARTER = r"(?:q\s*[1-4]|[1-4]\s*q|h\s*[12]|[12]\s*h|(?:1st|2nd|3rd|4th)\s+(?:quarter|half))"
+_SET_AGAINST = re.compile(
+    rf"\b(?:(?:{_REL_YEAR}|{_MARKED_YEAR}|(?:19|20)\d{{2}})(?:'s)?\s+{_A_QUARTER}"
+    rf"|{_A_QUARTER}\s+(?:of\s+)?(?:{_REL_YEAR}|{_MARKED_YEAR}|(?:19|20)\d{{2}}))"
+    r"(?:\s+[a-z]+){0,3}\s+(?:vs\.?|versus|against|over|than|to|with)\s+$",
+    re.IGNORECASE,
+)
 _THE_OR_PAST = re.compile(r"(?:the|past)\b", re.IGNORECASE)
 #: "last year's march on the capital" is a protest.
 _A_MARCH = re.compile(r"march\s+(?:on|against|for|through|past)\b")
@@ -533,6 +541,7 @@ def _with_a_year_from_now(prev: _Raw, raw: _Raw, gap: str, text: str) -> _Raw | 
                 and not (
                     _TAKES_THE_YEAR.search(text[max(0, prev.start - 16) : prev.start])
                     and not _NOTHING_NEXT.match(text, raw.end)
+                    and not _SET_AGAINST.search(text[max(0, prev.start - 60) : prev.start])
                 )
             )
         if not joins:

@@ -634,7 +634,7 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Fiscal weeks | `fiscal week 3`, `week 3 of FY25`, `FY25 week 3`, `fiscal weeks 3-5 FY25`, `week 3 to week 5 of FY25`, `weeks 3 and 5 of FY25` — counted from the fiscal year's first day, as `the 3rd week of FY25` is: 15 to 21 April 2024 with an April year |
 | Business days | `5 business days ago`, `next business day`, `last business day of the month`, `last 5 biz days`, `next workday` |
 | Same period back | `same quarter last year`, `same month of last year`, `same quarter LY`, `this time last year`, and on the fiscal calendar: `same quarter last FY` |
-| Weekend | `this weekend`, `next weekend`, `last weekend` |
+| Weekend | `this weekend`, `next weekend`, `last weekend`, `the first weekend of March`, `last weekend of June 2026`. The first weekend of a month begins on its first Saturday |
 | Period edges | `month end`, `EOM`, `E.O.M.`, `end-of-month`, `EOQ`, `end of the quarter`, `end of 1Q 2024`, `year start`, `last day of month`, `last workday of the month`, and of the fiscal year: `fiscal year end`, `FY end`, `FYE`, `fiscal year start`. With its year, a year's start is that year's: `year start 2024`, `fiscal year start 2024`, `2024 F.Y. start` |
 | Ahead | `in 3 days`, `2 weeks from now`, `in 3 months` — the period that far ahead: `in 2 weeks` is that week, `in 3 months` that month |
 | Counted from a day | `a week from today`, `2 weeks from tomorrow`, `3 months from today`, `a week from Friday`, `two weeks from next Monday`, `a week ago today`, `a year ago yesterday`, `3 days before tomorrow` — the one day the count lands on, as from a written date: `2 weeks from 15 March` |

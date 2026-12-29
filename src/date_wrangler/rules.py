@@ -61,6 +61,7 @@ from ._rules_counted import (
     _LIST_IN,
     _MONTH_LIST,
     _MONTH_RUN,
+    _MONTH_THEN_WEEKS,
     _MONTH_WEEK_LIST,
     _NO_BASIS_BEFORE,
     _ONE_DAY,
@@ -74,7 +75,9 @@ from ._rules_counted import (
     _WEEK_RUN,
     _WEEK_WORD,
     _WEEK_YEAR_SUFFIX,
+    _WEEKEND_WORD,
     _WEEKS_LISTED,
+    _WEEKS_THEN_MONTH,
     _YEAR_END_AFTER,
     _YEAR_WEEK,
     _p_business_ago,
@@ -82,7 +85,9 @@ from ._rules_counted import (
     _p_edge_day,
     _p_iso_week_compact,
     _p_month_counted,
+    _p_month_then_weeks,
     _p_nth_weekday,
+    _p_nth_weekend,
     _p_sub_day,
     _p_week_bare,
     _p_week_counted,
@@ -182,6 +187,7 @@ from ._rules_relative import (
     _FROM_THE_END,
     _NTH_STRICT,
     _PART_OF_NAMED,
+    _QUARTER_OF_HALF,
     _TOMORROW,
     _UNITS_BACK,
     _UNITS_BACK_END,
@@ -197,6 +203,7 @@ from ._rules_relative import (
     _p_part_of_day,
     _p_part_of_named,
     _p_period_edge,
+    _p_quarter_of_half,
     _p_quoted_year,
     _p_rolling,
     _p_same_period,
@@ -438,6 +445,12 @@ RULES: tuple[Rule, ...] = (
     Rule("day_before_last", rf"\b(?:the\s+)?{_DAY_BEFORE_LAST}", _p_day_before_last),
     Rule("days_ago", rf"\b{_DAYS_AGO}\b", _p_days_ago),
     Rule("last_days", rf"\b{_LAST_DAYS}", _p_last_days),
+    # "the last weekend of March" is not last weekend.
+    Rule(
+        "nth_weekend",
+        rf"\b(?:the\s+)?{_NTH_STRICT}\s+{_WEEKEND_WORD}{_NTH_OF}{_NTH_TARGET}\b{_NOT_ENDING}",
+        _p_nth_weekend,
+    ),
     Rule("weekend", rf"\b(?:(?:this|{_DIRWORD})\s+)?(?:weekend|wknd)\b", _p_weekend),
     # Ahead of the rules that take a count alone, and would drop the first of the two.
     Rule("span_ago", rf"\b{_SPAN_AGO}\b", _p_span_ago),
@@ -490,6 +503,10 @@ RULES: tuple[Rule, ...] = (
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|\s+{_MARKED_YEAR}(?![-/.]\d)))\b",
         _p_week_counted,
     ),
+    # "March 2027, week 2" and "week 2, March 2027": the month's, before "month_year" and
+    # week_number take one each.
+    Rule("month_then_weeks", rf"\b{_MONTH_THEN_WEEKS}", _p_month_then_weeks),
+    Rule("weeks_then_month", rf"\b{_WEEKS_THEN_MONTH}", _p_week_counted),
     # "KW 10 and 12 of 2027", "weeks 10 and 12": before week_number, which takes the first.
     Rule("week_list", rf"\b{_WEEKS_LISTED}", _p_week_list),
     Rule(
@@ -564,6 +581,7 @@ RULES: tuple[Rule, ...] = (
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|(?:\s*,)?\s+{_MARKED_YEAR}(?![-/.]\d)))\b",
         _p_month_counted,
     ),
+    Rule("quarter_of_half", _QUARTER_OF_HALF, _p_quarter_of_half),
     Rule(
         "sub_period",
         rf"\b(?:the\s+)?(?:{_NTH_STRICT}\s+(?:{_NUM}\s+)?"

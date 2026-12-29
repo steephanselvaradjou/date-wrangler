@@ -14,16 +14,40 @@ The full notes for each release, with examples, are on the
 - A part of a period named before it: `last year's first 3 quarters`, `FY25's last quarter`,
   `last month's last week`, `2025 first 3 months`, and `first 3 quarters 2025`. Each is read as
   `the first 3 quarters of last year` is. **Changes answers:** `last year's last month` was all
-  of last year and last month, both at full confidence. `first 3 months 2025-26` was both
+  of last year and last month, both at full confidence. With no `'s`, a plain year is taken
+  only where a year is what comes next: `in 2025 first 3 months`, not `Rent: 2025 first 3
+  months`. `first 3 months 2025-26` was both
   years, and is refused with a reason unless the year is a fiscal one, as `the first 3 months
   of 2025-26` is.
 - Weeks listed with the word said once: `KW 10 and 12 of 2027`, `calendar weeks 10, 11 and 12
   2027`, `weeks 10 and 12`. **Changes answers:** `KW 10 and 12 of 2027` was this year's week 10
   and all of 2027, and `weeks 10 and 12` was nothing. `KW 10 and 12 people` is still one week,
   and `weeks 2 and 3` with no year, which may be a month's, is still not read.
+- A weekend of a period: `the first weekend of March`, `last weekend of June 2026`, `last
+  year's first weekend`, `the second last weekend of the month`. It begins on a Saturday
+  inside the period. **Changes answers:** each was the weekend nearest today, most often
+  flagged, beside the whole period.
+- A quarter of a half: `the first quarter of H2`, `H1 2025's last quarter`. **Changes
+  answers:** `first quarter of H2` was this year's Q1, flagged.
 
 ### Fixed
 
+- `The year ran January to December 2025.` is the whole year. **Changes answers:** a month
+  with no year of its own was dropped unless a word such as "sales" or "in" was near, so this
+  was December 2025, and `January and March 2027 were good` March alone, at full confidence. A
+  month now counts when it is joined to a date with its year written. In a
+  list, one that is also a name counts only before the month after it, and not after a word with
+  a capital: `We met April and March 2027 was cold` and `Theresa May and June 2027` are each
+  about one month. With `strictness="strict"` even `Jan to Mar 2024` was March alone.
+- `March 2027, week 2` and `week 2, March 2027` are the second week of that March, as `week 2
+  of March 2027` is. **Changes answers:** the first was the second week of January 2027, at
+  full confidence, and `March week 2` this January's. A week after it on the line, `week 1 -
+  design, week 2 - build`, is that month's too, unless it has a year or a word such as "fiscal"
+  of its own. Weeks past five are still the year's. `week 5 of February 2027`, which has four,
+  is refused with that reason, and so now is `February 2027, week 5`.
+- `the first week of Jun-25` and `the first Monday of Jun-25` are in June 2025. **Changes
+  answers:** the year was dropped, and they were this June's.
+- A list of thousands of weeks takes time in proportion to its length, not its square.
 - `3 quarters` is how many, as `3 months` is, and is refused with that reason. **Changes
   answers:** it was the third quarter, so `sales fell 3 quarters in a row` was this year's Q3, and
   `3 quarters of 2025` was that of 2025 at full confidence. The year of `3 quarters of 2025` and
@@ -32,7 +56,8 @@ The full notes for each release, with examples, are on the
   third quarter as before. The same goes for `2 halves`.
 - `this year Q1 vs last year Q1` compares two quarters. **Changes answers:** after `vs`, `to` or
   `than`, `last year Q1` was all of last year and this year's Q1. It still is where the
-  sentence goes on, as in `compared to last year Q1 showed growth`.
+  sentence goes on, as in `compared to last year Q1 showed growth`, unless a quarter of
+  another year is set against it: `this year Q1 vs last year Q1 sales`.
 
 ## 2.8.0 — 2026-12-29
 

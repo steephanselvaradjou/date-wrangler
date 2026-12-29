@@ -647,8 +647,11 @@ _ENDING_TARGET = (
     rf"(?:the\s+)?(?:half[\s-]?years?|{_FY_WORD}|{_CY_WORD}|{_UNIT})(?:\s+period)?"
     rf"(?:\s+|-)end(?:ing|ed)\s+{_ENDING_AT}"
 )
+#: "Jun-25" and "Jun25", where the digits are joined to the month. After a space, or before
+#: a year, they are a day: "the last week of March 31", "the first week of June-25, 2027".
+_DASHED_YEAR = r"[-/]?\d{2}(?!\w|[-/.:]\d|,?\s*(?:19|20)\d{2}\b)"
 _NTH_TARGET = (
-    rf"(?:{_ENDING_TARGET}|{_MONTH}{_YEAR_SUFFIX}|{_QWORD}\s*[1-4](?!\d){_YEAR_SUFFIX}"
+    rf"(?:{_ENDING_TARGET}|{_MONTH}(?:{_DASHED_YEAR}|{_YEAR_SUFFIX})|{_QWORD}\s*[1-4](?!\d){_YEAR_SUFFIX}"
     rf"|h\s*[12](?!\d){_YEAR_SUFFIX}|{_NUMERIC_MONTH}|(?:{_THE_YEAR})?{_YEAR}(?![-/.]\d)"
     rf"|(?:the\s+)?(?:{_DIRWORD}|this|current)\s+(?:{_BASIS_WORD}\s+)?{_UNIT}|the\s+{_UNIT}"
     rf"|{_NAMED_BASIS_UNIT}"

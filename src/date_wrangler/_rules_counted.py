@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from ._rule_parts import (
     _AGO_FUTURE,
     _AGO_WORDS,
+    _BARE_YEAR,
     _BASIS_WORD,
     _COUNTS_NOTHING,
     _CY_WORD,
@@ -238,6 +239,10 @@ _WEEK_JOIN = r"\s*(?:-|to|through|thru|till|until)\s*"
 _LIST_JOIN = r"\s*(?:,\s*(?:and\s+|or\s+|&\s*)?|and\s+|or\s+|&\s*)"
 #: Between the two ends of a run: "3-5", "3 to 5".
 _SPAN_WORDS = re.compile(r"-|\b(?:to|through|thru|till|until)\b", re.IGNORECASE)
+#: The most numbers read as one list, more than the weeks of a year. With no end to it a
+#: list of thousands was read through again from each of its numbers.
+_MORE = "{0,60}"
+_ONE_OR_MORE = "{1,60}"
 
 
 def _said(unit: str) -> str:
@@ -255,8 +260,8 @@ def _run(unit: str) -> str:
     said = _said(unit)
     span = rf"{_WEEK_JOIN}(?:{said})?\d{{1,2}}\b"
     return (
-        rf"(?:s{one}(?:{span}|(?:{_LIST_JOIN}(?:{said})?\d{{1,2}}\b)+)?"
-        rf"|{one}(?:{span}|(?:{_LIST_JOIN}{said}\d{{1,2}}\b)+)?)"
+        rf"(?:s{one}(?:{span}|(?:{_LIST_JOIN}(?:{said})?\d{{1,2}}\b){_ONE_OR_MORE})?"
+        rf"|{one}(?:{span}|(?:{_LIST_JOIN}{said}\d{{1,2}}\b){_ONE_OR_MORE})?)"
     )
 
 
@@ -266,7 +271,7 @@ def _list(unit: str, number: str) -> str:
     has not, and only with a word before the last: "in week 2, 3 of the team" lists nothing.
     REGRESSION: it was week 2 of this year, and "3 of FY25" the 3rd of April."""
     more = rf"(?:{_said(unit)})?{number}\b"
-    return rf"{_WEEK_NO}{number}\b(?:\s*,\s*{more})*\s*(?:,\s*)?(?:and\s+|or\s+|&\s*){more}"
+    return rf"{_WEEK_NO}{number}\b(?:\s*,\s*{more}){_MORE}\s*(?:,\s*)?(?:and\s+|or\s+|&\s*){more}"
 
 
 _WEEK_RUN = _run(r"(?:week|wk)")
@@ -295,8 +300,8 @@ def _whole_run(unit: str, number: str) -> str:
     bare, any_bare = rf"{_LIST_JOIN}(?:{said})?{number}\b", rf"{_LIST_JOIN}(?:{said})?\d"
     again, any_again = rf"{_LIST_JOIN}{said}{number}\b", rf"{_LIST_JOIN}{said}\d"
     return (
-        rf"(?:s{one}(?:{span}|(?:{bare})+)?(?!{any_span}|{any_bare})"
-        rf"|{one}(?:{span}|(?:{again})+)?(?!{any_span}|{any_again}))"
+        rf"(?:s{one}(?:{span}|(?:{bare}){_ONE_OR_MORE})?(?!{any_span}|{any_bare})"
+        rf"|{one}(?:{span}|(?:{again}){_ONE_OR_MORE})?(?!{any_span}|{any_again}))"
     )
 
 
@@ -464,10 +469,7 @@ def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | No
     if is_run and len(numbers) != 2:
         return None
     if is_run and numbers[0][0] >= numbers[1][0]:
-        raise ValueError(
-            f"a run of {unit.value}s goes from the earlier to the later, and "
-            f"{numbers[0][0]} is not before {numbers[1][0]}"
-        )
+        raise _runs_back(unit, numbers[0][0], numbers[1][0])
     specs = []
     for n, _, _ in numbers:
         if period is None:
@@ -481,6 +483,19 @@ def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | No
                 raise ValueError(f"a year has twelve months, and no month {n}")
             raise ValueError(f"{holder} has no {unit.value} {n} in it")
         specs.append(period.with_(sub_period=(n, 1, unit), confidence=confidence))
+    return _each_from_its_number(specs, numbers, text, again_at)
+
+
+def _runs_back(unit: Grain, first: int, last: int) -> ValueError:
+    return ValueError(
+        f"a run of {unit.value}s goes from the earlier to the later, and "
+        f"{first} is not before {last}"
+    )
+
+
+def _each_from_its_number(
+    specs: list[Spec], numbers: list[tuple[int, int, int]], text: str, again_at: str
+) -> Spec | Parts:
     if len(specs) == 1:
         return specs[0]
     # Each its own date, joined as "weeks 11-12" or "Q1 and Q3" are: the first from the
@@ -497,6 +512,79 @@ def _p_counted(text: str, cfg: WranglerConfig, unit: Grain) -> Spec | Parts | No
         (spec, start, end if i == last else hi)
         for i, (spec, start, (_, _, hi)) in enumerate(zip(specs, starts, numbers, strict=True))
     ]
+
+
+#: Weeks one to five beside the month they are in: "March 2027, week 2", "March weeks 2-3",
+#: "week 2, March 2027". After the week the month needs its year: "week 2, March 8" is a day,
+#: and "in week 2 March sales fell" is about March, and "the week 5 March 2027" is that of the
+#: 5th. REGRESSION: "March 2027, week 2" was the
+#: second week of January 2027, at full confidence.
+_MONTHS_WEEKS = (
+    rf"(?:week|wk)(?:{_MONTH_WEEK_LIST}{_LISTED_ALONE}"
+    rf"|{_whole_run('(?:week|wk)', '0?[1-5]')})"
+)
+#: After the month, with no brackets, only what says "week" once. One that says it again,
+#: "week 2 and week 3", is read by itself, and _weeks_beside_months looks at the words
+#: around it: "week 2 and fiscal week 3" and "week 2 and week 3 last year" are not both the
+#: month's. Nothing at all before a number no month has: "March 2027, week 4 to week 6" is no
+#: span of its weeks.
+_ONE_WEEK_NO = rf"{_WEEK_NO}0?[1-5]\b"
+_PAST_THE_MONTH = r"(?:weeks?\s*|wks?\s*)?(?!0?[1-5]\b)\d"
+_WEEKS_SAID_ONCE = (
+    rf"(?:week|wk)(?:{_list('(?!)', '[1-5]')}{_LISTED_ALONE}"
+    rf"|(?:s{_ONE_WEEK_NO}(?:{_WEEK_JOIN}0?[1-5]\b|(?:{_LIST_JOIN}0?[1-5]\b){_MORE})"
+    rf"(?!{_LIST_JOIN}\d)|{_ONE_WEEK_NO}(?:{_WEEK_JOIN}0?[1-5]\b)?)"
+    rf"(?!{_WEEK_JOIN}(?:\d|{_PAST_THE_MONTH})|{_LIST_JOIN}(?:week|wk)s?\s*(?!0?[1-5]\b)\d))"
+)
+_MONTH_THEN_WEEKS = (
+    rf"{_MONTH}{_YEAR_SUFFIX}(?:[ \t]*\([ \t]*{_MONTHS_WEEKS}[ \t]*\)"
+    rf"|(?:[ \t]*[,:][ \t]*|[ \t]+-[ \t]+|[ \t]+){_WEEKS_SAID_ONCE}(?!\s*(?:of|in)\b|[:.]\d))"
+)
+_WEEKS_THEN_MONTH = (
+    "".join(
+        rf"(?<!\b{word}{gap})"
+        for word in ("iso", "fiscal", "financial", "tax", "fy", "cw", "the")
+        for gap in (" ", "  ", "-")
+    )
+    + rf"{_MONTHS_WEEKS}(?:,[ \t]*|[ \t]+){_MONTH}[ \t]+(?:{_MARKED_YEAR}|{_BARE_YEAR})\b"
+    r"(?![-/.]\d)"
+)
+
+
+def _p_month_then_weeks(text: str, cfg: WranglerConfig) -> Spec | Parts | None:
+    """"March 2027, week 2", read as "week 2 of March 2027" is."""
+    m = re.fullmatch(
+        rf"\s*({_MONTH}{_YEAR_SUFFIX})[\s,:(-]+(?:week|wk)(.+)", text, re.IGNORECASE
+    )
+    period = _nth_target(m.group(1), cfg) if m is not None else None
+    if m is None or period is None:
+        return None
+    base = m.start(2)
+    numbers = [
+        (int(n.group()), base + n.start(), base + n.end())
+        for n in re.finditer(r"\d{1,2}", m.group(2))
+    ]
+    first, last = numbers[0][0], numbers[-1][0]
+    if first >= last and _SPAN_WORDS.search(m.group(2)):
+        raise _runs_back(Grain.WEEK, first, last)
+    specs = [period.with_(sub_period=(n, 1, Grain.WEEK)) for n, _, _ in numbers]
+    return _each_from_its_number(specs, numbers, text, rf"{_said('(?:week|wk)')}$")
+
+
+#: "the first weekend of March": the first Saturday in it, and the Sunday after.
+_WEEKEND_WORD = r"(?:weekend|wknd)s?"
+
+
+def _p_nth_weekend(text: str, cfg: WranglerConfig) -> Spec | None:
+    """REGRESSION: "the first weekend of March" was this weekend, beside all of March."""
+    m = re.fullmatch(
+        rf"\s*(?:the\s+)?({_NTH})\s+{_WEEKEND_WORD}{_NTH_OF}(.+)", text, re.IGNORECASE
+    )
+    index = _nth_index(m.group(1)) if m is not None else None
+    if m is None or index is None or index == 0 or index > 5:
+        return None
+    target = _nth_target(m.group(2), cfg)
+    return None if target is None else target.with_(nth_weekday=(index, 5), whole_weekend=True)
 
 
 def _p_week_counted(text: str, cfg: WranglerConfig) -> Spec | Parts | None:
@@ -545,7 +633,7 @@ _PAST_FIVE = (
     r"(?![ \t(,:;-]*(?:in\s+|of\s+)?(?:19|20)\d{2}\b)"
 )
 _WEEKS_NAMED = (
-    rf"{_WEEK_NO}{_WEEK_NUMBER}\b(?:{_LIST_JOIN}{_WEEK_NUMBER}\b)*"
+    rf"{_WEEK_NO}{_WEEK_NUMBER}\b(?:{_LIST_JOIN}{_WEEK_NUMBER}\b){_MORE}"
     rf"\s*(?:,\s*)?(?:and\s+|or\s+|&\s*)"
 )
 #: Weeks with the word said once: "KW 10 and 12 of 2027", "weeks 10, 11 and 12". With no year,

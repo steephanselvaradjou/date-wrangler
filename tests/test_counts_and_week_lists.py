@@ -134,7 +134,8 @@ def test_a_part_that_goes_on_is_not_cut_short(text):
     ["$2000 first 3 months free", "Rs 2000 first 3 months free", "room 2025 first 2 weeks",
      "The invoice total is 1999 first 3 months free", "Rent: 2000 first 6 months",
      "Pay only 1999 first 3 months.", "Rs.2000 first 3 months", "Flat 2012 first 3 months",
-     "first 3 months 2000, then 2500"],
+     "first 3 months 2000, then 2500", "Salary 2040 first 3 months, then 2500",
+     "Version 2023 first 2 months by usage", "Office 2016 first 3 months"],
 )
 def test_a_price_is_no_year_to_take_months_of(text):
     assert read(text) == []
@@ -157,6 +158,9 @@ def test_both_sides_of_a_comparison_are_quarters():
     assert read("this year Q1 vs last year Q1") == [q1, last_q1]
     assert read("this year Q1 compared to last year Q1") == [q1, last_q1]
     assert read("this year Q1 vs last year Q1 (audited)") == [q1, last_q1]
+    assert read("this year Q1 vs last year Q1 sales") == [q1, last_q1]
+    assert read("this year Q1 sales were better than last year Q1 sales") == [q1, last_q1]
+    assert read("Q1 this year vs last year Q1 results") == [q1, last_q1]
     assert read("from last year Q1 to this year Q1") == [("2025-01-01", "2026-04-01", 1.0)]
     assert read("compared to last year Q1 is up")[0] == ("2025-01-01", "2026-01-01", 1.0)
     assert read("the last year Q1")[0] == ("2025-01-01", "2026-01-01", 1.0)
@@ -177,6 +181,15 @@ def test_the_quarter_a_sentence_goes_on_about_is_this_years(text):
 )
 def test_the_last_week_of_somebody_is_last_week(text):
     assert read(text) == read("last week")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["May's first day at school", "April's first week on the job", "June\u2019s first week",
+     "June's first 3 months at the company", "March's first 3 months"],
+)
+def test_the_first_days_of_somebody_are_no_date(text):
+    assert read(text) == []
 
 
 @pytest.mark.parametrize("text", ["weeks 10 and 12 (2027)", "weeks 10 and 12: 2027"])
@@ -235,8 +248,8 @@ def test_a_number_that_counts_is_not_a_week(text):
 
 
 @pytest.mark.parametrize(
-    "text", ["weeks 2 and 3, March 2027", "weeks 2 and 3 - March 2027",
-             "weeks 2 and 3 (March 2027)", "weeks 2, 3 and 4 for March 2027"],
+    "text", ["weeks 2 and 3 - March 2027", "weeks 2 and 3 (March 2027)",
+             "weeks 2, 3 and 4 for March 2027"],
 )
 def test_weeks_that_may_be_a_months_are_not_the_years(text):
     assert read(text) == [("2027-03-01", "2027-04-01", 1.0)]
