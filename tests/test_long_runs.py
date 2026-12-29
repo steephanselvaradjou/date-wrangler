@@ -12,6 +12,7 @@ enough for a slow machine and far below what any quadratic pattern takes.
 
 from __future__ import annotations
 
+import gc
 import importlib
 import pkgutil
 import re
@@ -133,14 +134,19 @@ def test_parsing_a_long_run_of_blanks_takes_linear_time(head, tail, blank):
 def test_a_long_list_takes_linear_time(item, tail):
     """REGRESSION: a column of small numbers, "1, 2, 1, 2, ...", was read again to its end
     from every number in it, which took quadratic time. Processor time, and against a
-    list a quarter as long, so a busy machine does not fail it."""
+    list a quarter as long, so a busy machine does not fail it. Garbage collection waits:
+    one full pass looks at every test pytest has loaded, and took longer than the parsing."""
 
     def cost(chars: int) -> float:
         text = "sales " + item * (chars // len(item)) + tail
-        start = time.process_time()
-        for _ in range(3):
-            parse(text, today=date(2025, 6, 18))
-        return time.process_time() - start
+        gc.disable()
+        try:
+            start = time.process_time()
+            for _ in range(3):
+                parse(text, today=date(2025, 6, 18))
+            return time.process_time() - start
+        finally:
+            gc.enable()
 
     cost(500)
     short, long = cost(2_000), cost(8_000)
