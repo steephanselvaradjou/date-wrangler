@@ -287,13 +287,15 @@ def _over_the_turn_of_the_year(
 ) -> None:
     """Where a list goes from a December straight to a January, or from a fourth quarter to a
     first, put the two in two years: "December and January 2027" is December 2026, and
-    "December 2026 and January" January 2027. With each goes what runs straight up to it or on
-    from it: "Nov, Dec and Jan 2027", "Oct to Dec 2026 and Jan to Mar".
+    "December 2026 and January" January 2027. With each goes what runs up to it or on from it in
+    order: "Oct, Dec and Jan 2027", "24, 25 December and 1 January 2027", "Oct to Dec 2026 and
+    Jan to Mar".
 
     Not over a "vs", which may set two ends of one year against each other, nor where both have
-    their year ``written``. A fiscal year's December and January follow each other as they
-    stand. REGRESSION: "December and January 2027" was December 2027, after the January, and
-    "December 2026 and January" the January before it.
+    their year ``written``, nor in "Q4 and Q1 this year", which says that both are. A fiscal
+    year's December and January follow each other as they stand. REGRESSION: "December and
+    January 2027" was December 2027, after the January, and "December 2026 and January" the
+    January before it.
     """
     joined = [
         link == "range" or _is_listed(raws, links, text, k) for k, link in enumerate(links)
@@ -305,9 +307,14 @@ def _over_the_turn_of_the_year(
     ]  # fmt: skip
     if not turns:
         return
-    later = [False] * len(raws)  # whether a year is written further on in the list
+    # Whether a period with its year is written further on in the list, or before: not a year
+    # by itself, which is all the list's, "In 2027, December and January were slow".
+    later = [False] * len(raws)
     for k in range(len(links) - 1, -1, -1):
-        later[k] = joined[k] and (written[k + 1] or later[k + 1])
+        later[k] = joined[k] and (places[k + 1] is not None if written[k + 1] else later[k + 1])
+    earlier = [written[k] and places[k] is not None for k in range(len(raws))]
+    for k in range(1, len(raws)):
+        earlier[k] = earlier[k] or (not written[k] and joined[k - 1] and earlier[k - 1])
 
     def carry(at: int, step: int, year: Spec) -> None:
         """Give ``year`` to the period at ``at`` and those that run on from it."""
@@ -322,7 +329,7 @@ def _over_the_turn_of_the_year(
             first, second = places[link], places[link + 1]
             if first is None or second is None or first[0] != second[0]:
                 return
-            if second[1] <= first[1] or (links[link] != "range" and second[1] != first[1] + 1):
+            if second[1] < first[1]:
                 return
             at += step
 
@@ -332,9 +339,10 @@ def _over_the_turn_of_the_year(
             said = k + 1
             while not names_a_year(raws[said].spec) and links[said : said + 1] == ["range"]:
                 said += 1
-            carry(k, -1, _years_on(raws[said].spec, -1))
+            if names_another_year(raws[said].spec):
+                carry(k, -1, _years_on(raws[said].spec, -1))
     for k in turns:
-        if not later[k] and names_a_year(raws[k].spec):
+        if earlier[k] and not later[k] and names_another_year(raws[k].spec):
             carry(k + 1, 1, _years_on(raws[k].spec, 1))
 
 

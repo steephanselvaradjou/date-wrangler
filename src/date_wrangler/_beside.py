@@ -20,6 +20,7 @@ from ._scanning import (
 from .config import WranglerConfig
 from .spec import Kind, Spec
 from .types import Grain
+from .vocab import MONTH_DISPLAY, MONTHS
 
 #: Between the two ends of a span: "January to March".
 _TO_THE_END = re.compile(r"\s*(?:-|\u2013|\u2014|\b(?:to|through|thru|until|till)\b)\s*$", re.I)
@@ -56,8 +57,13 @@ _ENDS_THE_LINE = re.compile(r"[ \t]*(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*
 _ITEM = re.compile(
     r"[ \t]*(?:(?:[-*+\u2022\u2013\u2014]|\d{1,2}[.)])[ \t]+|(?=(?:week|wk)s?\b))", re.IGNORECASE
 )
-#: A week that opens a sentence, not an item: "Week 2 saw growth", not "Week 2: build".
-_A_SENTENCE = re.compile(r"[ \t]*(?:week|wk)s?\s*\d{1,2}[ \t]+\w", re.IGNORECASE)
+#: A week that opens a sentence, not an item: "Week 2 saw growth.", not "Week 2 build", nor
+#: "Week 1 is for design." with "Week 2 is for build." below it.
+_A_SENTENCE = re.compile(
+    r"[ \t]*(?:week|wk)s?\s*\d{1,2}[ \t]+\w[^\n]*[.!?][ \t\r]*(?:\n(?!\s*(?:week|wk)s?\s*\d)|\Z)",
+    re.IGNORECASE,
+)
+_HASHES = re.compile(r"[ \t]*(#*)")
 _SAYS_WEEK = re.compile(r"(?:week|wk)s?\s*\d|\d", re.IGNORECASE)
 
 
@@ -78,13 +84,18 @@ def _weeks_under_a_month(raws: list[_Raw], text: str) -> list[_Raw]:
             continue  # "January to March 2027"
         below: list[int] = []
         read = text.find("\n", heading.end) + 1
+        level = _depth(text, text.rfind("\n", 0, heading.start) + 1)
         for at in range(i + 1, len(raws)):
             raw = raws[at]
             line = text.rfind("\n", 0, raw.start) + 1
             if (
                 _is_a_heading(raw, text)
                 or _ITEM.match(text, line) is None
-                or _the_list_ends(text, read, line)
+                or (
+                    _the_list_ends(text, read, line, level)
+                    # "Week 1: a", a paragraph on it, and "Week 2: b".
+                    and not (below and raw.spec.index == (raws[below[-1]].spec.index or 0) + 1)
+                )
             ):
                 break
             read = max(read, line)
@@ -111,22 +122,33 @@ def _weeks_under_a_month(raws: list[_Raw], text: str) -> list[_Raw]:
     return out
 
 
-def _the_list_ends(text: str, start: int, line: int) -> bool:
+def _the_list_ends(text: str, start: int, line: int, level: int) -> bool:
     """Whether the list below a month ends between ``start`` and the item at ``line``, both
     the start of a line: at a paragraph of its own, "Hello team," after a blank line, or
-    where the item itself is one, "Week 2 saw growth"."""
+    where the item itself is one, "Week 2 saw growth." Not at an indented line, which goes on
+    with the item above it, nor at a heading below the month's, ``level`` "#" deep."""
     blank = False
     pos = start
     while pos < line:
         end = text.find("\n", pos)
         if text[pos:end].isspace() or pos == end:
             blank = True
-        elif blank and _ITEM.match(text, pos) is None:
+        elif (
+            blank
+            and text[pos] not in " \t"
+            and _ITEM.match(text, pos) is None
+            and not 0 < level < _depth(text, pos)
+        ):
             return True
         else:
             blank = False
         pos = end + 1
     return blank and _A_SENTENCE.match(text, line) is not None
+
+
+def _depth(text: str, line: int) -> int:
+    hashes = _HASHES.match(text, line)
+    return len(hashes.group(1)) if hashes is not None else 0
 
 
 #: "week 1", and each end of "week 1-2".
@@ -312,7 +334,10 @@ _WORD = re.compile(r"[a-z]+", re.IGNORECASE)
 _A_FIRST_NAME = re.compile(r"\b(?!(?:Both|Only|The|All|Either|And|Or)\b)[A-Z][a-z]+[ \t]+$")
 
 
-_THEN_A_DAY = re.compile(r"\.?[ \t]+\d{1,2}(?:st|nd|rd|th)?(?!\w)", re.IGNORECASE)
+_THEN_A_DAY = re.compile(r"[ \t]+\d{1,2}(?:st|nd|rd|th)?(?!\w)", re.IGNORECASE)
+#: "Apr. 5", but not "March 2027 to April. 3 teams take part".
+_DOT_THEN_A_DAY = re.compile(rf"\.{_THEN_A_DAY.pattern}", re.IGNORECASE)
+_SHORT_MONTHS = frozenset(MONTHS) - {name.lower() for name in MONTH_DISPLAY}
 
 
 def _is_the_month_before(first: Spec, second: Spec) -> bool:
@@ -361,6 +386,7 @@ def _months_with_a_year_beside(
             )
             # "- May 5: lunch" below "March 2027" is a day, though not one that is read.
             or _THEN_A_DAY.match(text, raw.end)
+            or (word in _SHORT_MONTHS and _DOT_THEN_A_DAY.match(text, raw.end))
             or (not text[raw.start].isupper() and word in _ALSO_WORDS)
             or _looks_like_a_person(text, raw.start, raw.end)
         ):

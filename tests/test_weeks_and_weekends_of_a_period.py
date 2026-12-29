@@ -498,3 +498,39 @@ def test_a_numbered_unit_is_not_the_one_in_progress():
     (weekend, week) = parse("the first weekend of week 32 2027", today=TODAY)
     assert weekend.confidence == 0.5 and str(week.start) == "2027-08-09"
     assert _dates("last day of month") == [("2026-12-31", "2027-01-01")]
+
+
+@pytest.mark.parametrize("text", [
+    "Plan for March 2027\n\nWeek 1 Design\nWeek 2 Build",
+    "# March 2027\n\nWeek 1 Design\n\nWeek 2 Build",
+    "March 2027\n\nWeek 1 is for design.\nWeek 2 is for build.",
+    "March 2027\r\n\r\nWeek 1 Design\r\nWeek 2 Build",
+    "March 2027\n- week 1: a\n\n  more on it\n- week 2: b",
+    "March 2027\n\nWeek 1: a\n\nmore detail here\n\nWeek 2: b",
+    "## March 2027\n\n### Goals\n- week 1: a\n- week 2: b",
+])  # fmt: skip
+def test_the_items_of_a_plan_need_no_colon(text: str):
+    assert [d[0] for d in _dates(text)] == ["2027-03-01", "2027-03-01", "2027-03-08"]
+
+
+def test_a_heading_of_the_same_level_ends_the_months_list():
+    assert _dates("## March 2027\n\n## Goals\n- week 1: a")[1] == _dates("week 1")[0]
+
+
+@pytest.mark.parametrize("text", [
+    "1. Close books on last day of month\n2. Send invoices",
+    "Pay on last day of month 30 days net",
+    "last day of month 5 PM",
+    "last day of month 10:00",
+])  # fmt: skip
+def test_a_number_that_is_not_the_months_own(text: str):
+    assert _dates(text) == [("2026-12-31", "2027-01-01")]
+
+
+@pytest.mark.parametrize("text, span", [
+    ("The pilot runs March 2027 to April. 3 teams take part.", ("2027-03-01", "2027-05-01")),
+    ("Open December 2026 to January. 2 staff on call.", ("2026-12-01", "2027-02-01")),
+    ("March 2027\n- Apr. 5: kickoff", ("2027-03-01", "2027-04-01")),
+])  # fmt: skip
+def test_a_number_that_opens_the_next_sentence_is_no_day(text: str, span: tuple[str, str]):
+    assert _dates(text) == [span]

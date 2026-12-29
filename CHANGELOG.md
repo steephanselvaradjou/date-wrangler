@@ -66,9 +66,10 @@ The full notes for each release, with examples, are on the
   the number was left out, at full confidence.
 - A list that goes from a December straight to a January, or from a Q4 to a Q1, goes on into
   the next year: `December and January 2027` is December 2026 and January 2027, `December 2026
-  and January` the same, `Q4 2026, Q1 and Q2` ends in June 2027, and `Nov, Dec and Jan 2027`
+  and January` the same, `Q4 2026, Q1 and Q2` ends in June 2027, and `Oct, Dec and Jan 2027`
   starts in 2026. **Changes answers:** all of them were of the one year written. `December vs
-  January 2027` and `January and December 2027` read as before.
+  January 2027`, `January and December 2027`, `Q4 and Q1 this year` and `In 2027, December and
+  January` read as before.
 - A list of thousands of weeks takes time in proportion to its length, not its square.
 - `3 quarters` is how many, as `3 months` is, and is refused with that reason. **Changes
   answers:** it was the third quarter, so `sales fell 3 quarters in a row` was this year's Q3,
