@@ -27,6 +27,7 @@ from ._rule_parts import (
     _MARKED_YEAR,
     _MONTH,
     _NOT_COUNTED_ON,
+    _NOT_HOW_MANY,
     _NUM,
     _ORD,
     _QWORD,
@@ -73,6 +74,7 @@ from ._rules_counted import (
     _WEEK_RUN,
     _WEEK_WORD,
     _WEEK_YEAR_SUFFIX,
+    _WEEKS_LISTED,
     _YEAR_END_AFTER,
     _YEAR_WEEK,
     _p_business_ago,
@@ -84,6 +86,7 @@ from ._rules_counted import (
     _p_sub_day,
     _p_week_bare,
     _p_week_counted,
+    _p_week_list,
     _p_week_number,
     _p_week_span,
 )
@@ -178,6 +181,7 @@ from ._rules_relative import (
     _END_UNIT,
     _FROM_THE_END,
     _NTH_STRICT,
+    _PART_OF_NAMED,
     _TOMORROW,
     _UNITS_BACK,
     _UNITS_BACK_END,
@@ -191,6 +195,7 @@ from ._rules_relative import (
     _p_months_of_year,
     _p_nth_of,
     _p_part_of_day,
+    _p_part_of_named,
     _p_period_edge,
     _p_quoted_year,
     _p_rolling,
@@ -485,6 +490,8 @@ RULES: tuple[Rule, ...] = (
         rf"(?:{_COUNTED_IN}{_NTH_TARGET}\b{_NOT_ENDING}|\s+{_MARKED_YEAR}(?![-/.]\d)))\b",
         _p_week_counted,
     ),
+    # "KW 10 and 12 of 2027", "weeks 10 and 12": before week_number, which takes the first.
+    Rule("week_list", rf"\b{_WEEKS_LISTED}", _p_week_list),
     Rule(
         "week_span",
         rf"\b{_WEEK_WORD}s?{_WEEK_NO}\d{{1,2}}{_WEEK_JOIN}\d{{1,2}}\b{_WEEK_YEAR_SUFFIX}",
@@ -565,6 +572,7 @@ RULES: tuple[Rule, ...] = (
         rf"|(?:last|final)\s+(?:quarter|qtr)){_NTH_OF}{_NTH_TARGET}\b{_NOT_ENDING}",
         _p_sub_period,
     ),
+    Rule("part_of_named", _PART_OF_NAMED, _p_part_of_named),
     Rule("final_quarter", r"\bthe\s+final\s+(?:quarter|qtr)\b(?!\s+(?:of|in)\b)", _p_final_quarter),
     # Not a week's or a month's number: "month 3 of FY24" is never its 3rd day.
     Rule(
@@ -712,16 +720,22 @@ RULES: tuple[Rule, ...] = (
         "quarter",
         # "Q1-end 2024" is Q1 2024, as "year-end 2024" is the year. REGRESSION: it was a
         # span from Q1 to the end of 2024.
-        rf"\b(?:{_QWORD}\s*[1-4](?!\d)|{_ORD}\s*{_QWORD}{_NOT_COUNTED_ON})(?:-end\b)?"
+        rf"\b(?:{_QWORD}\s*[1-4](?!\d)|{_NOT_HOW_MANY}{_ORD}\s*{_QWORD}{_NOT_COUNTED_ON})(?:-end\b)?"
         rf"{_YEAR_SUFFIX}\b",
         _p_quarter,
     ),
     Rule(
         "half",
         # "1HFY24": the FY may touch the H, as it may the Q of "3QFY24".
-        rf"\b(?:h\s*[12](?!\d)|half\s*[12](?!\d)|[12]\s*h(?:\b|{_H_FY})|{_ORD}\s+{_HWORD})"
+        rf"\b(?:h\s*[12](?!\d)|half\s*[12](?!\d)|[12]\s*h(?:\b|{_H_FY})|{_NOT_HOW_MANY}{_ORD}\s+{_HWORD})"
         rf"{_YEAR_SUFFIX}\b",
         _p_half,
+    ),
+    # Read only to say why there is no answer.
+    Rule(
+        "how_many_quarters",
+        rf"\b\d{{1,2}}\s*(?:quarters|qtrs|halves)\b{_NOT_COUNTED_ON}",
+        _p_decline("{text!r} is how many, not which; for one of them write 'Q3' or 'H2'"),
     ),
     _from_tokens("dashed_month_day"),  # "Mar-15-2024"
     _from_tokens("dashed_month"),  # "Mar-24": the hyphen settles "jan 24" as a month

@@ -24,6 +24,7 @@ from ._connectors import (
 )
 from ._prefilter import _ORDER, _RULES_BY_NAME, _lowered, _next_rule
 from ._qualifiers import REACH, leaves_some_out
+from ._rule_parts import _ENDS_THERE, _GO_WITH_A_YEAR
 from ._rules_relative import _NTH_STRICT
 from .config import WeekNumbering, WranglerConfig
 from .rules import Rule
@@ -495,11 +496,9 @@ _BLANKS = re.compile(r"^[ \t]+$")
 _THEN_YEARS_AGO = re.compile(r"^[ \t]+(?:of[ \t]+)?$", re.IGNORECASE)
 #: Before "last year Q1", words that take the year alone: "compared to last year Q1 is up",
 #: "in the past year Q1 was our best".
-_TAKES_THE_YEAR = re.compile(
-    r"\b(?:the|to|with|vs\.?|versus|than|over|from|against|on|unlike|like|since|until|till|"
-    r"before|after|by)\s+$",
-    re.IGNORECASE,
-)
+_TAKES_THE_YEAR = re.compile(rf"\b(?:{'|'.join(_GO_WITH_A_YEAR)}|vs\.)\s+$", re.IGNORECASE)
+_AFTER_THE = re.compile(r"\bthe\s+$", re.IGNORECASE)
+_NOTHING_NEXT = re.compile(_ENDS_THERE, re.IGNORECASE)
 _THE_OR_PAST = re.compile(r"(?:the|past)\b", re.IGNORECASE)
 #: "last year's march on the capital" is a protest.
 _A_MARCH = re.compile(r"march\s+(?:on|against|for|through|past)\b")
@@ -530,7 +529,11 @@ def _with_a_year_from_now(prev: _Raw, raw: _Raw, gap: str, text: str) -> _Raw | 
                 and raw.spec.kind in (Kind.ABS_QUARTER, Kind.ABS_HALF)
                 and _takes_a_year(raw.spec)
                 and not _THE_OR_PAST.match(text, prev.start)
-                and not _TAKES_THE_YEAR.search(text[max(0, prev.start - 16) : prev.start])
+                and not _AFTER_THE.search(text[max(0, prev.start - 16) : prev.start])
+                and not (
+                    _TAKES_THE_YEAR.search(text[max(0, prev.start - 16) : prev.start])
+                    and not _NOTHING_NEXT.match(text, raw.end)
+                )
             )
         if not joins:
             return None

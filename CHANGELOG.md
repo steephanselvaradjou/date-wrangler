@@ -7,6 +7,33 @@ change that breaks existing callers comes only with a new major version. Entries
 The full notes for each release, with examples, are on the
 [releases page](https://github.com/steephanselvaradjou/date-wrangler/releases).
 
+## Unreleased
+
+### Added
+
+- A part of a period named before it: `last year's first 3 quarters`, `FY25's last quarter`,
+  `last month's last week`, `2025 first 3 months`, and `first 3 quarters 2025`. Each is read as
+  `the first 3 quarters of last year` is. **Changes answers:** `last year's last month` was all
+  of last year and last month, both at full confidence. `first 3 months 2025-26` was both
+  years, and is refused with a reason unless the year is a fiscal one, as `the first 3 months
+  of 2025-26` is.
+- Weeks listed with the word said once: `KW 10 and 12 of 2027`, `calendar weeks 10, 11 and 12
+  2027`, `weeks 10 and 12`. **Changes answers:** `KW 10 and 12 of 2027` was this year's week 10
+  and all of 2027, and `weeks 10 and 12` was nothing. `KW 10 and 12 people` is still one week,
+  and `weeks 2 and 3` with no year, which may be a month's, is still not read.
+
+### Fixed
+
+- `3 quarters` is how many, as `3 months` is, and is refused with that reason. **Changes
+  answers:** it was the third quarter, so `sales fell 3 quarters in a row` was this year's Q3, and
+  `3 quarters of 2025` was that of 2025 at full confidence. The year of `3 quarters of 2025` and
+  `last year 3 quarters` is read whole and flagged at 0.5, as is the bound of `3 quarters up to
+  March 2025`; `3 quarters 2025` is not read. `3rd quarter`, `3 quarter 2025` and `Q3` are the
+  third quarter as before. The same goes for `2 halves`.
+- `this year Q1 vs last year Q1` compares two quarters. **Changes answers:** after `vs`, `to` or
+  `than`, `last year Q1` was all of last year and this year's Q1. It still is where the
+  sentence goes on, as in `compared to last year Q1 showed growth`.
+
 ## 2.8.0 — 2026-12-29
 
 ### Added

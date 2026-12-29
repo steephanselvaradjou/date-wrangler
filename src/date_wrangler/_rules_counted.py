@@ -12,17 +12,21 @@ from ._rule_parts import (
     _AGO_FUTURE,
     _AGO_WORDS,
     _BASIS_WORD,
+    _COUNTS_NOTHING,
     _CY_WORD,
     _DIRWORD,
     _FY_WORD,
     _FY_YEAR,
     _LISTED_ALONE,
+    _MARKED_YEAR,
     _MONTH,
     _NUM,
+    _REL_YEAR,
     _SEP,
     _TAX_YEAR,
     _UNIT,
     _WEEKDAY_ALT,
+    _YEAR_NOT_A_COUNT,
     _YEAR_SUFFIX,
     _direction_of,
     _relative_year_of_suffix,
@@ -534,6 +538,49 @@ def _p_week_span(text: str, cfg: WranglerConfig) -> Parts | None:
         (of_year.with_(index=first), 0, m.end(2)),
         (of_year.with_(index=last), m.start(3), len(text.rstrip())),
     ]
+
+
+_PAST_FIVE = (
+    rf"(?!0?[1-5]\b){_WEEK_NUMBER}\b(?!{_WEEK_JOIN}\d|:\d)"
+    r"(?![ \t(,:;-]*(?:in\s+|of\s+)?(?:19|20)\d{2}\b)"
+)
+_WEEKS_NAMED = (
+    rf"{_WEEK_NO}{_WEEK_NUMBER}\b(?:{_LIST_JOIN}{_WEEK_NUMBER}\b)*"
+    rf"\s*(?:,\s*)?(?:and\s+|or\s+|&\s*)"
+)
+#: Weeks with the word said once: "KW 10 and 12 of 2027", "weeks 10, 11 and 12". With no year,
+#: only where the last number counts nothing -- "KW 10 and 12 people" is one week, and so is
+#: "week 10 and 12 by the team" -- and is past five: "weeks 2 and 3, March 2027" are March's.
+#: Nor beside a year not joined to it, "weeks 10 and 12 (2027)", which are not this year's.
+_WEEKS_LISTED = (
+    rf"(?:{_WEEK_WORD}s?{_WEEKS_NAMED}{_WEEK_NUMBER}\b(?!{_WEEK_JOIN}\d|:\d)"
+    rf"(?:[-/](?:19|20)\d{{2}}(?!\d)|,?[ \t]+(?:{_MARKED_YEAR}|{_YEAR_NOT_A_COUNT})"
+    rf"|[ \t]+of[ \t]+(?:the\s+year\s+)?(?:19|20)\d{{2}}\b(?![-/.]\d)"
+    rf"|[ \t]+(?:of[ \t]+)?{_REL_YEAR}\b)"
+    rf"|{_WEEK_WORD}(?:s{_WEEKS_NAMED}{_PAST_FIVE}{_COUNTS_NOTHING}"
+    rf"|{_WEEKS_NAMED}{_PAST_FIVE}{_LISTED_ALONE}))"
+)
+
+
+def _p_week_list(text: str, cfg: WranglerConfig) -> Parts | None:
+    """Each week of "KW 10 and 12 of 2027", read as "KW 12 of 2027" is. REGRESSION: it was
+    this year's week 10, and all of 2027; "weeks 10 and 12" was nothing."""
+    m = re.match(
+        rf"({_WEEK_WORD})s?({_WEEK_NO}\d{{1,2}}\b(?:{_LIST_JOIN}\d{{1,2}}\b)+)(.*)$",
+        text,
+        re.IGNORECASE,
+    )
+    if m is None:
+        return None
+    parts: Parts = []
+    for n in re.finditer(r"\d{1,2}", m.group(2)):
+        spec = _p_week_number(f"{m.group(1)} {n.group()}{m.group(3)}", cfg)
+        if spec is None:
+            return None
+        lo, hi = m.start(2) + n.start(), m.start(2) + n.end()
+        parts.append((spec, lo if parts else 0, hi))
+    parts[-1] = (parts[-1][0], parts[-1][1], len(text.rstrip()))
+    return parts
 
 
 def _p_week_bare(text: str, cfg: WranglerConfig) -> Spec | None:

@@ -11,15 +11,22 @@ from collections.abc import Callable
 from ._rule_parts import (
     _BASIS_WORD,
     _COUNT,
+    _COUNTS_NOTHING,
     _CY_WORD,
     _DIRWORD,
+    _ENDS_THERE,
     _FY_WORD,
+    _GO_WITH_A_YEAR,
+    _MARKED_YEAR,
     _MONTH,
     _NUM,
     _ORD,
+    _REL_YEAR,
+    _SPLIT_YEAR,
     _THE_YEAR,
     _UNIT,
     _WEEKDAY_ALT,
+    _YEAR_NOT_A_COUNT,
     _basis_of,
     _direction_of,
     _period_suffix,
@@ -28,11 +35,20 @@ from ._rule_parts import (
     _unit_of,
     _year_from_suffix,
 )
-from ._rules_counted import _EDGE_BIZ, _WITHIN_HEAD, _is_year, _nth_index, _nth_target, _weeks_in
+from ._rules_counted import (
+    _EDGE_BIZ,
+    _WITHIN_HEAD,
+    _is_year,
+    _nth_index,
+    _nth_target,
+    _p_edge_day,
+    _weeks_in,
+)
 from ._rules_dates import _p_day_month_year, _p_iso, _p_month_day_year, _p_numeric, _p_ordinal_day
 from ._rules_periods import (
     _FULL_YEAR_WORD,
     _NTH_OF,
+    _NTH_TARGET,
     _counted,
     _p_month,
     _p_quarter,
@@ -205,6 +221,64 @@ def _p_sub_period(text: str, cfg: WranglerConfig) -> Spec | None:
         tail = re.sub(rf"^\s*{_THE_YEAR}", "", m.group(4), flags=re.IGNORECASE)
         return _p_quarter(f"fourth quarter of {tail}", cfg)
     return target.with_(sub_period=(index, count, unit))
+
+
+#: Several from one end, "first 3 quarters", or the one there: "last week". Not "first
+#: quarter", which the quarter rule reads and a year is joined to.
+_PART = (
+    rf"(?:(?:first|1st|last|final)\s+(?:{_NUM}\s+{_SUB_UNIT}|day|week|wk|fortnight|month|mth)"
+    r"|(?:last|final)\s+(?:quarter|qtr))"
+)
+_FIRST_FEW = rf"(?:first|1st)\s+{_NUM}\s+(?:months|mths|quarters|qtrs)"
+#: Not one word with what follows, nor another period with it: "last year's last week-end",
+#: "last year's last month end", "last year's first week June", "... first week of June".
+_A_WHOLE_PART = rf"\b(?!-\w|\s+(?:of|in|{_MONTH}|end(?:s|ed|ing)?)\b)"
+_YEAR_ALONE_BEFORE = "".join(
+    rf"(?<!\b{word} )" for word in (*_GO_WITH_A_YEAR, r"vs\.")
+)
+#: A bare year only where it can hardly be a price or a room: "2000 first 3 months free",
+#: "Flat 2012 first 3 months". Nothing else tells "Rent: 2000 first 6 months" from a year.
+_NO_PRICE = (
+    r"(?<![$\u20ac\u00a3\u20b9#.])(?<![$\u20ac\u00a3\u20b9#] )"
+    + "".join(
+        rf"(?<!\b{unit} )"
+        for unit in ("rs", r"rs\.", "inr", "usd", "eur", "gbp", "flat", "room", "unit", "suite")
+    )
+)
+_LIKELY_YEAR = r"(?=20[1-4])"
+_YEAR_THEN_PART = (
+    rf"(?:(?:{_MARKED_YEAR}|{_REL_YEAR})[ \t]+{_FIRST_FEW}{_A_WHOLE_PART}"
+    rf"|{_NO_PRICE}{_LIKELY_YEAR}20\d{{2}}[ \t]+{_FIRST_FEW}(?:{_COUNTS_NOTHING}|(?=\s+are\b)))"
+)
+#: A part with the period it is in named first, "last year's first 3 quarters", "FY25 first 3
+#: months"; or a year straight after it, "first 3 quarters 2025". Not "May's last week" or
+#: "April's last month", where that may be somebody. With no "'s" only the first few, since
+#: "last 2 quarters" may be counted from today.
+#:
+#: Nearly every word can open one, so it looks first for the word each of them has.
+_PART_OF_NAMED = (
+    r"\b(?=[^\n]{0,60}?(?:\bfirst\b|\b1st\b|'s[ \t]+(?:last|final)\b))"
+    rf"(?:(?!{_MONTH}'s\s+\w+\s+(?:month|mth|quarter|qtr)|(?:may|april|june|jan)'s\s+(?:last|final))"
+    rf"{_NTH_TARGET}'s[ \t]+{_PART}{_A_WHOLE_PART}"
+    rf"|(?<!\bthe )(?:{_YEAR_ALONE_BEFORE}{_YEAR_THEN_PART}|{_YEAR_THEN_PART}{_ENDS_THERE})"
+    rf"|(?:the\s+)?{_FIRST_FEW}[ \t]+"
+    rf"(?:{_MARKED_YEAR}|{_SPLIT_YEAR}|{_LIKELY_YEAR}{_YEAR_NOT_A_COUNT}|{_REL_YEAR})\b)"
+)
+
+
+def _p_part_of_named(text: str, cfg: WranglerConfig) -> Spec | None:
+    """"last year's first 3 quarters", read as "the first 3 quarters of last year" is.
+    REGRESSION: it was all of last year, at full confidence, and this year's Q3."""
+    m = re.fullmatch(rf"\s*(.+?)(?:'s)?\s+({_PART})\s*", text, re.IGNORECASE)
+    if m is not None:
+        named, part = m.groups()
+    else:
+        m = re.fullmatch(rf"\s*(?:the\s+)?({_FIRST_FEW})\s+(.+)", text, re.IGNORECASE)
+        if m is None:
+            return None
+        part, named = m.groups()
+    whole = f"{part} of {named}"
+    return _p_edge_day(whole, cfg) if part.lower().endswith("day") else _p_sub_period(whole, cfg)
 
 
 def _p_nth_of(text: str, cfg: WranglerConfig) -> Spec | None:
