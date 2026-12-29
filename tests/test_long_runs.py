@@ -103,6 +103,25 @@ def test_no_pattern_slows_more_than_linearly_on_a_run_of_spaces_after_any_word()
     assert not slow, slow
 
 
+@pytest.mark.parametrize("run", [" ", "\n", "- ", ". ", ", ", "'", "*", "#"])
+def test_no_pattern_slows_more_than_linearly_on_a_run_that_begins_it(run):
+    """REGRESSION: "[ \\t]*:?[ \\t]*" and the like, met by blanks alone, tried every way of
+    sharing them out: 80 spaces after "March 2027" took a sixteenth of a second, and a few
+    hundred minutes. Short runs, doubled, so that a pattern that bad fails and does not hang."""
+    slow = []
+    for name, pattern in PATTERNS:
+        before = 0.0
+        for length in (50, 100, 200, 400, 800, 1600, 3200):
+            now = _took(pattern, run * (length // len(run)) + "x")
+            if now > 0.004 and now > 2.8 * before:
+                again = _took(pattern, run * (2 * length // len(run)) + "x")
+                if again > CONFIRM_GROWTH * now:
+                    slow.append((name, length, round(before, 5), round(now, 5), round(again, 5)))
+                    break
+            before = now
+    assert not slow, slow
+
+
 @pytest.mark.parametrize("blank", [" ", "\t", "\n", "\u00a0"])
 @pytest.mark.parametrize(
     "head,tail",
@@ -116,6 +135,14 @@ def test_no_pattern_slows_more_than_linearly_on_a_run_of_spaces_after_any_word()
         ("FY24", "("),
         ("2024", "-"),
         ("weeks", "3"),
+        ("March 2027", "x\n- week 1"),
+        ("March 2027\n- week 1", "x"),
+        ("March 2027\n\nWeek 1", "x"),
+        ("March 2027\n- week 1\n", "x\n- week 2"),
+        ("March 2027, week 1", "x week 2"),
+        ("March week 2", "x '27"),
+        ("1 March 2027\n- 5 March 2027", "x"),
+        ("December 2026 and", "January"),
     ],
 )
 def test_parsing_a_long_run_of_blanks_takes_linear_time(head, tail, blank):

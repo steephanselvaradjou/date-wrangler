@@ -494,7 +494,8 @@ def test_a_month_reaches_only_the_list_below_it():
 
 def test_a_numbered_unit_is_not_the_one_in_progress():
     """REGRESSION: "the first Monday of month 3" was the first Monday of this month."""
-    assert parse("first Monday of month 3", today=TODAY) == []
+    for after in ("", ": review", " - review", " (review)", ", then rest", " is a holiday"):
+        assert parse(f"first Monday of month 3{after}", today=TODAY) == [], after
     (weekend, week) = parse("the first weekend of week 32 2027", today=TODAY)
     assert weekend.confidence == 0.5 and str(week.start) == "2027-08-09"
     assert _dates("last day of month") == [("2026-12-31", "2027-01-01")]
@@ -534,3 +535,16 @@ def test_a_number_that_is_not_the_months_own(text: str):
 ])  # fmt: skip
 def test_a_number_that_opens_the_next_sentence_is_no_day(text: str, span: tuple[str, str]):
     assert _dates(text) == [span]
+
+
+def test_a_sentence_over_several_lines_is_not_an_item():
+    text = (
+        "We expect delivery in March 2027\n\n"
+        "Week 1 saw record sales across all regions, with revenue up\n12% on plan."
+    )
+    assert _dates(text)[1] == _dates("week 1")[0]
+
+
+def test_another_heading_ends_the_list_though_the_weeks_go_on():
+    text = "## March 2027\n\n- week 1: kickoff\n\n## Onboarding\n\n- week 2: shadow a colleague"
+    assert [d[0] for d in _dates(text)] == ["2027-03-01", "2027-03-01", "2026-01-05"]

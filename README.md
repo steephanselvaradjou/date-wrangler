@@ -769,7 +769,9 @@ own — one range for both would hold Q2, which nobody named — and so are `Q1 
 Q3`, `from March to June` and `between March and June` are spans, from the start of the
 first to the end of the last, wrapping a year if they invert; `between … and` is the one
 place `and` makes a span. A list may hold spans of its own — `Jan to Mar and Jul to Sep` is
-two — and a year written on one item reaches the others: `Q1 and Q3 2024`.
+two — and a year written on one item reaches the others: `Q1 and Q3 2024`. Where the list
+goes from a December to a January, or from a Q4 to a Q1, it goes on into the next year:
+`December and January 2027` is December 2026 and January 2027.
 
 ```python
 substitute("revenue Q1 and Q3")

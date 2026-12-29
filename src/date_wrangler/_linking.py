@@ -92,10 +92,10 @@ def _link_kinds(raws: list[_Raw], text: str) -> list[str | None]:
 
 
 #: A dash that opens a line, "March 2027" and then "- week 1: design".
-_DASH_OPENS_A_LINE = re.compile(r"\s*\n\s*[-\u2013\u2014][ \t]+")
+_DASH_OPENS_A_LINE = re.compile(r"[^\S\n]*\n\s*[-\u2013\u2014][ \t]+")
 _A_BLANK_LINE = re.compile(r"\n[ \t]*\n")
 _OPENS_WITH_A_BULLET = re.compile(r"[ \t]*[-*\u2022\u2013\u2014][ \t]")
-_MORE_ON_THE_LINE = re.compile(r"[ \t]*[.,;:)]?[ \t]*[^\s.,;:)]")
+_MORE_ON_THE_LINE = re.compile(r"[ \t]*(?:[.,;:)][ \t]*)?[^\s.,;:)]")
 _A_NOTE_ON_IT = re.compile(r"[ \t]*(?::|[-\u2013\u2014][ \t])")
 
 

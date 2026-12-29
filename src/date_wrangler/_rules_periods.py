@@ -668,7 +668,7 @@ _NTH_TARGET = (
     # Nor one that is numbered, "the first weekend of week 32", which "last day of month 5 PM"
     # and "month" with "2. Send invoices" on the next line are not.
     r"|(?:month|mth|quarter|qtr|year|yr|week|wk)(?![a-z]|[ \t]+\d{1,2}[ \t]*"
-    r"(?:$|[\r\n,;)?!]|\.(?!\d)|(?:of|in|is|was)\b|(?:19|20)\d{2}\b)))"
+    r"(?:$|[\r\n,;)(\[?!]|[.:](?!\d)|-[ \t]|(?:of|in|is|was)\b|(?:19|20)\d{2}\b)))"
 )
 #: Not the head of a period named by where it ends: in "week 3 of the half year ending June
 #: 2024" the period is not "the half", nor in "week 12 of FY ending March 2025" "FY".

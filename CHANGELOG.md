@@ -71,6 +71,7 @@ The full notes for each release, with examples, are on the
   January 2027`, `January and December 2027`, `Q4 and Q1 this year` and `In 2027, December and
   January` read as before.
 - A list of thousands of weeks takes time in proportion to its length, not its square.
+- A long run of blanks between `Friday` and what follows takes time in proportion to its length.
 - `3 quarters` is how many, as `3 months` is, and is refused with that reason. **Changes
   answers:** it was the third quarter, so `sales fell 3 quarters in a row` was this year's Q3,
   and `3 quarters of 2025` was that of 2025 at full confidence. The year of `3 quarters of 2025`

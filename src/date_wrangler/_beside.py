@@ -47,22 +47,21 @@ _OF_ANOTHER = re.compile(r"[ \t]+(?:of|after|before|post|since)\b", re.IGNORECAS
 _JOINS_WEEKS = re.compile(r"[^.!?\n]{1,20}|[^\n]*(?:[^\w\s]|\b(?:and|or|then|to))[ \t]*", re.I)
 #: How near a week is to the "week 3, March 2027" it is listed with.
 _JUST_BEFORE = re.compile(r"(?:[^.:\n]|\bvs\.){1,20}", re.IGNORECASE)
-_QUOTED_YEAR_GAP = re.compile(r"[ \t]*,?[ \t]*'$")
+_QUOTED_YEAR_GAP = re.compile(r"[ \t]*(?:,[ \t]*)?'$")
 _THEN_ITS_YEAR = re.compile(r"[\s,(]*$")
 
 
 #: A line that ends with its month, "March 2027:", "## Plan for March 2027".
-_ENDS_THE_LINE = re.compile(r"[ \t]*(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*\r?\n")
+#: Never two runs of blanks side by side: each way of sharing them out would be tried.
+_ENDS_THE_LINE = re.compile(
+    r"[ \t]*(?:(?:\*\*|__)[ \t]*)?(?::[ \t]*)?(?:(?:\*\*|__)[ \t]*)?\r?\n"
+)
 #: The start of an item listed below it: "- ", "* ", "1. ", or a week at the start of a line.
 _ITEM = re.compile(
     r"[ \t]*(?:(?:[-*+\u2022\u2013\u2014]|\d{1,2}[.)])[ \t]+|(?=(?:week|wk)s?\b))", re.IGNORECASE
 )
-#: A week that opens a sentence, not an item: "Week 2 saw growth.", not "Week 2 build", nor
-#: "Week 1 is for design." with "Week 2 is for build." below it.
-_A_SENTENCE = re.compile(
-    r"[ \t]*(?:week|wk)s?\s*\d{1,2}[ \t]+\w[^\n]*[.!?][ \t\r]*(?:\n(?!\s*(?:week|wk)s?\s*\d)|\Z)",
-    re.IGNORECASE,
-)
+_WEEK_THEN_A_WORD = re.compile(r"[ \t]*(?:week|wk)s?\s*\d{1,2}[ \t]+\w", re.IGNORECASE)
+_A_WEEK_NEXT = re.compile(r"\s*(?:week|wk)s?\s*\d", re.IGNORECASE)
 _HASHES = re.compile(r"[ \t]*(#*)")
 _SAYS_WEEK = re.compile(r"(?:week|wk)s?\s*\d|\d", re.IGNORECASE)
 
@@ -88,14 +87,12 @@ def _weeks_under_a_month(raws: list[_Raw], text: str) -> list[_Raw]:
         for at in range(i + 1, len(raws)):
             raw = raws[at]
             line = text.rfind("\n", 0, raw.start) + 1
+            last = raws[below[-1]].spec.index if below else None
+            goes_on = last is not None and raw.spec.index == last + 1
             if (
                 _is_a_heading(raw, text)
                 or _ITEM.match(text, line) is None
-                or (
-                    _the_list_ends(text, read, line, level)
-                    # "Week 1: a", a paragraph on it, and "Week 2: b".
-                    and not (below and raw.spec.index == (raws[below[-1]].spec.index or 0) + 1)
-                )
+                or _the_list_ends(text, read, line, level, goes_on)
             ):
                 break
             read = max(read, line)
@@ -122,11 +119,12 @@ def _weeks_under_a_month(raws: list[_Raw], text: str) -> list[_Raw]:
     return out
 
 
-def _the_list_ends(text: str, start: int, line: int, level: int) -> bool:
+def _the_list_ends(text: str, start: int, line: int, level: int, goes_on: bool) -> bool:
     """Whether the list below a month ends between ``start`` and the item at ``line``, both
     the start of a line: at a paragraph of its own, "Hello team," after a blank line, or
     where the item itself is one, "Week 2 saw growth." Not at an indented line, which goes on
-    with the item above it, nor at a heading below the month's, ``level`` "#" deep."""
+    with the item above it, nor at a heading below the month's, ``level`` "#" deep; nor at a
+    paragraph where the item ``goes_on`` from the week before it, as "Week 2: b" does."""
     blank = False
     pos = start
     while pos < line:
@@ -138,12 +136,32 @@ def _the_list_ends(text: str, start: int, line: int, level: int) -> bool:
             and text[pos] not in " \t"
             and _ITEM.match(text, pos) is None
             and not 0 < level < _depth(text, pos)
+            and (not goes_on or _depth(text, pos) > 0)
         ):
             return True
         else:
             blank = False
         pos = end + 1
-    return blank and _A_SENTENCE.match(text, line) is not None
+    return blank and not goes_on and _is_a_sentence(text, line)
+
+
+def _is_a_sentence(text: str, line: int) -> bool:
+    """Whether the week at ``line`` opens a sentence, "Week 2 saw growth.", and not an item:
+    "Week 2 build", or "Week 1 is for design." with "Week 2 is for build." below it. The
+    sentence may run over several lines."""
+    if _WEEK_THEN_A_WORD.match(text, line) is None:
+        return False
+    last = ""
+    pos = line
+    while pos < len(text):
+        end = text.find("\n", pos)
+        end = len(text) if end < 0 else end
+        row = text[pos:end].strip()
+        if pos > line and (not row or _ITEM.match(text, pos) is not None):
+            break
+        last = row
+        pos = end + 1
+    return last.endswith((".", "!", "?")) and _A_WEEK_NEXT.match(text, pos) is None
 
 
 def _depth(text: str, line: int) -> int:

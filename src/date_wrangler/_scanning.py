@@ -226,7 +226,7 @@ def _reading(rule: Rule, fragment: str, cfg: WranglerConfig) -> _Reading:
 #: "ISO week 10", "ISO 8601 week 10": said just before the match, which opens at "week".
 _SAYS_ISO = re.compile(r"\biso(?:[\s-]*8601)?[\s-]+$", re.IGNORECASE)
 #: "week 10 (ISO)", "week 10 ISO" and no more; "week 10 ISO 27001 audit" is not one.
-_THEN_ISO = re.compile(r"\s*\(?\s*iso(?:[\s-]*8601)?\s*(?:[).,;:?!]|$)", re.IGNORECASE)
+_THEN_ISO = re.compile(r"\s*(?:\(\s*)?iso(?:[\s-]*8601)?\s*(?:[).,;:?!]|$)", re.IGNORECASE)
 
 
 def _as_iso(spec: Spec) -> Spec:
@@ -337,7 +337,7 @@ def _passes_strictness(
 #: Between a period and the year that is its own: "June, 2013", "Q1, 2024".
 _COMMA_GAP = re.compile(r"^\s*,\s*$")
 #: Between a weekday and the date it names: "Friday, 15 March", "Friday 15 March".
-_WEEKDAY_GAP = re.compile(r"^\s*,?\s*$")
+_WEEKDAY_GAP = re.compile(r"^\s*(?:,\s*)?$")
 #: Before "till date", "to present": "01/06/2018 to till date", "10th June 2018-to till date".
 _TILL_GAP = re.compile(r"^\s*(?:onwards\s+)?(?:-\s*)?(?:to\s*)?$", re.IGNORECASE)
 #: Between a count and the date it counts from: "3 days before 15 March", "prior to",
