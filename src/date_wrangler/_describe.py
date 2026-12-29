@@ -11,7 +11,7 @@ from __future__ import annotations
 import calendar
 from datetime import date
 
-from .config import DEFAULT_CONFIG, DateOrder, MonthNumber, WranglerConfig, YearLabel
+from .config import DEFAULT_CONFIG, DateOrder, MonthNumber, WeekNumbering, WranglerConfig, YearLabel
 from .format import format_range
 from .types import Anchor, Basis, DateRange
 from .wrangler import parse_one
@@ -151,9 +151,13 @@ def _numbers(said: _Examples, cfg: WranglerConfig, day: date) -> str:
 
 
 def _weeks(said: _Examples, cfg: WranglerConfig) -> str:
+    if cfg.week_numbering is WeekNumbering.ISO:
+        numbers = 'Week numbers ("W12") are ISO weeks.'
+    else:
+        numbers = _said("Weeks are numbered from the one that holds 1 January", said("week 12"))
     return (
         _said(f"Weeks start on {_WEEKDAYS[cfg.week_starts_on]}", said("this week"))
-        + ' Week numbers ("W12") are ISO weeks. '
+        + f" {numbers} "
         + _said("A week of a month or a fiscal year counts seven days from its first day",
                 said("the 2nd week of January 2026"))
     )

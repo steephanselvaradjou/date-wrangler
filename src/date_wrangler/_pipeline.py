@@ -31,7 +31,7 @@ from ._connectors import (
     Diagnostic,
     _Raw,
 )
-from ._linking import _apply_modifier, _unify
+from ._linking import _apply_modifier, _unify, names_another_year
 from ._qualifiers import REACH, shares_its_lead, unread_beside
 from ._rules_dates import _TD_A_FIGURE, _TD_DAY_ENDS
 from .config import WranglerConfig
@@ -352,7 +352,7 @@ def _flag_unread_qualifiers(
             # the date. "the month of March" is March, so only a coarser unit counts.
             tail = before.rstrip().lower()
             unit = _UNIT_OF.search(before) if tail.endswith(("of", "the", "ing")) else None
-            if unit is not None and grain_rank(Grain[unit.group(1).upper()]) > grain_rank(
+            if unit is not None and grain_rank(Grain(unit.group(1).lower())) > grain_rank(
                 m.range.grain
             ):
                 dropped = unit
@@ -545,6 +545,37 @@ def _no_such_end(a: Spec, b: Spec) -> bool:
     )
 
 
+def _latest_begun(
+    a: Spec, b: Spec, ra: DateRange, rb: DateRange, day: date, cfg: WranglerConfig
+) -> DateRange | None:
+    """The start of a span that names no year, a year back, where the start in the year in
+    progress is still to come: ``ra`` and ``rb`` are its two ends there, out of order.
+    None where a year is said, an end counts from today, or the span has begun -- or where
+    a weekday written with a day says it is another year: "Monday 16 November to 10
+    January", asked in June 2026, is the November to come, whose 16th is a Monday."""
+    if a.is_relative or b.is_relative or ra.start is None or ra.start <= day:
+        return None
+    if names_another_year(a) or names_another_year(b):
+        return None
+    back = _a_year_back(a, day, cfg)
+    if back is None or back.start is None or rb.end is None or back.start >= rb.end:
+        return None
+    if _weekday_clash(a, back) is not None or _weekday_clash(b, rb) is not None:
+        return None
+    return back
+
+
+def _a_year_back(spec: Spec, day: date, cfg: WranglerConfig) -> DateRange | None:
+    """``spec`` a year before the one it would be read in, if there is such a day."""
+    base = spec.year if spec.year is not None else default_year_for(spec, day, cfg)
+    if base is None:
+        return None
+    try:
+        return resolve(spec.with_(year=base - 1), day, cfg)
+    except UnresolvableSpec:
+        return None
+
+
 def _merge(
     chain: list[_Raw],
     day: date,
@@ -568,7 +599,7 @@ def _merge(
     if lead:
         start = window + lead.start()
 
-    sa, sb = _unify(a.spec, b.spec)
+    sa, sb = _unify(a.spec, b.spec, year_first=a.rule == "year_first")
     try:
         ends = to_date_ending(sa, sb, day, cfg) if len(chain) == 2 else None
         beside = _TO_DATE_END.fullmatch(body, a.end, b.start) if ends is not None else None
@@ -580,6 +611,8 @@ def _merge(
             diags.append(Diagnostic(body[a.start : b.end], (a.start, b.end), "range", str(exc)))
         return None
 
+    begun: DateRange | None = None
+    either_year = went_back = False
     # The far end must finish strictly after the near end begins. Testing only for
     # "ends before it starts" misses adjacency: in "Q2 to Q1" the end of Q1 is exactly
     # the start of Q2, giving an empty range that quietly matches no rows.
@@ -595,26 +628,32 @@ def _merge(
         # move, so the start moves instead: "15 March to last month" began last March.
         # REGRESSION: such an end stopped the search, which mattered once a month with no
         # year took the fiscal year in progress, and so could fall after last month.
+        #
+        # With no year on either, it is the latest one begun: "November to January", asked in
+        # June 2026, began in November 2025. REGRESSION: the end always moved on, so "15
+        # March to 20 April" on an April year, asked in December, was next spring's.
+        near, far = ra.start, rb.end
+        # "November to January last year" is the one that ended last year, as with a year
+        # written. It may be the one that began then; "last year's November" says so.
+        either_year = sb.year_offset is not None and a.rule != "year_first"
+        if ends is None and a.rule != "year_first":
+            begun = _latest_begun(sa, sb, ra, rb, day, cfg)
+            ra = begun or ra
+            went_back = begun is not None
         b_year = None
-        if not b.spec.has_explicit_year and not _no_such_end(sa, sb):
+        if begun is None and not names_another_year(b.spec) and not _no_such_end(sa, sb):
             b_year = sb.year if sb.year is not None else default_year_for(sb, day, cfg)
         if b_year is not None:
             try:
                 retried = resolve(sb.with_(year=b_year + 1), day, cfg)
             except UnresolvableSpec:
                 retried = None
-            if retried is not None and retried.end is not None and retried.end > ra.start:
+            if retried is not None and retried.end is not None and retried.end > near:
                 rb = retried
-        elif not a.spec.has_explicit_year and not _no_such_end(sa, sb):
-            base = sa.year if sa.year is not None else default_year_for(sa, day, cfg)
-            far_end = rb.end
-            if base is not None and far_end is not None:
-                try:
-                    retried = resolve(sa.with_(year=base - 1), day, cfg)
-                except UnresolvableSpec:
-                    retried = None
-                if retried is not None and retried.start is not None and far_end > retried.start:
-                    ra = retried
+        elif begun is None and not names_another_year(a.spec) and not _no_such_end(sa, sb):
+            retried = _a_year_back(sa, day, cfg)
+            if retried is not None and retried.start is not None and far > retried.start:
+                ra, went_back = retried, True
         if ra.start is not None and rb.end is not None and rb.end <= ra.start:
             if diags is not None:
                 diags.append(
@@ -631,10 +670,16 @@ def _merge(
     # forward, so the chain is not one span. REGRESSION: the middle was never looked at,
     # and the span ran from Q1 to 2000 over a "yesterday" that came before both.
     for mid in chain[1:-1]:
+        sm = _unify(mid.spec, sb)[0]
         try:
-            rm = resolve(_unify(mid.spec, sb)[0], day, cfg)
+            rm = resolve(sm, day, cfg)
         except UnresolvableSpec:
             rm = None
+        if (
+            went_back and rm is not None and rm.start is not None
+            and rb.end is not None and rm.start >= rb.end
+        ):
+            rm = _a_year_back(sm, day, cfg)  # "November to December to January"
         if rm is None or (
             ra.start is not None
             and rb.end is not None
@@ -676,7 +721,7 @@ def _merge(
 
     confidence = min(a.spec.confidence, b.spec.confidence)
     # A relative end fixes the other's year: "Q1 to last month" is this year's Q1.
-    if (_year_guessed(sa, day, cfg) and not sb.is_relative) or (
+    if either_year or (_year_guessed(sa, day, cfg) and not sb.is_relative) or (
         _year_guessed(sb, day, cfg) and not sa.is_relative
     ):
         confidence = min(confidence, YEAR_GUESSED)

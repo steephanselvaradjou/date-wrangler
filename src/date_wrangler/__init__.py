@@ -18,6 +18,7 @@ from .config import (
     DateOrder,
     FiscalCalendar,
     MonthNumber,
+    WeekNumbering,
     WranglerConfig,
     YearLabel,
 )
@@ -26,7 +27,7 @@ from .resolve import UnresolvableSpec, period_of
 from .types import Anchor, Basis, DateMatch, DateRange, Grain, Mod, SqlDialect
 from .wrangler import YEAR_GUESSED, Diagnostic, diagnose, parse, parse_one, substitute
 
-__version__ = "2.7.1"
+__version__ = "2.8.0"
 
 __all__ = [
     # Values
@@ -42,6 +43,7 @@ __all__ = [
     "FiscalCalendar",
     "DateOrder",
     "MonthNumber",
+    "WeekNumbering",
     "YearLabel",
     "DEFAULT_CONFIG",
     # Parsing

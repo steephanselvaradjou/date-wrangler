@@ -21,7 +21,7 @@ from __future__ import annotations
 import calendar
 import copy
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from enum import Enum
@@ -34,6 +34,7 @@ from .config import (
     DateOrder,
     FiscalCalendar,
     MonthNumber,
+    WeekNumbering,
     WranglerConfig,
     YearLabel,
 )
@@ -113,7 +114,7 @@ INPUT_SCHEMA: dict[str, Any] = {
                            "read: '2024', 'Q1 2024', 'last quarter', 'YTD', 'year end'. "
                            "Default calendar. 'FY24', 'CY24', 'tax year 2024', 'fiscal week "
                            "3' and 'fiscal year end' always read as written. Week numbers "
-                           "('week 3', 'W12') are ISO weeks on either basis.",
+                           "('week 3', 'W12') are the calendar year's on either basis.",
         },
         "date_order": {
             "type": "string",
@@ -138,9 +139,18 @@ INPUT_SCHEMA: dict[str, Any] = {
             "enum": list(_WEEKDAYS),
             "description": "The day a week starts, for 'last week', 'this week' and 'this "
                            "Friday'. Default monday; sunday in the US, saturday in parts of "
-                           "the Middle East. Week numbers ('W12') are ISO weeks either way, "
+                           "the Middle East. Week numbers ('W12') follow week_numbering, "
                            "and a fiscal week ('fiscal week 3') or 'the 3rd week of January' "
                            "is seven days counted from the period's first day.",
+        },
+        "week_numbering": {
+            "type": "string",
+            "enum": [n.value for n in WeekNumbering],
+            "description": "Which week is week 1, for 'week 10 of 2026' and 'W12'. iso "
+                           "(default): weeks run Monday to Sunday and week 1 has the year's "
+                           "first Thursday. january_1, as in the US and Excel: week 1 holds "
+                           "1 January, and weeks start on week_starts_on. '2026-W10' and "
+                           "'CW10' are ISO weeks either way.",
         },
         "anchor": {
             "type": "string",
@@ -192,6 +202,7 @@ def call(
     arguments: Mapping[str, Any],
     *,
     config: WranglerConfig | None = None,
+    assumed: Iterable[str] = (),
     comparisons: bool = False,
 ) -> dict[str, Any]:
     """Run the tool on arguments exactly as a model sent them.
@@ -202,8 +213,8 @@ def call(
     left out, and a value is matched whatever its case.
 
     ``config`` is the host's, not the model's: the organisation's settings, which the
-    model's arguments can override for one call. ``comparisons`` is the host's too. See
-    :func:`resolve_dates` for both.
+    model's arguments can override for one call. ``assumed``, the settings in it nobody
+    chose, and ``comparisons`` are the host's too. See :func:`resolve_dates` for all three.
     """
     if not isinstance(arguments, Mapping):
         raise ToolInputError(
@@ -218,7 +229,9 @@ def call(
         )
     if arguments.get("text") is None:
         raise ToolInputError("text is required: the words that hold the dates")
-    return resolve_dates(**arguments, config=config, comparisons=comparisons)
+    return resolve_dates(
+        **arguments, config=config, assumed=assumed, comparisons=comparisons
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -379,101 +392,159 @@ class _Setting:
     together: tuple[str, tuple[Any, ...], str] | None = None
 
 
-_DEFAULT_FISCAL_START = DEFAULT_CONFIG.fiscal.start_month
-
 _DEFAULTS: dict[str, Any] = {
     "timezone": None,
-    "fiscal_start_month": _DEFAULT_FISCAL_START,
+    "fiscal_start_month": DEFAULT_CONFIG.fiscal.start_month,
     "fiscal_year_label": DEFAULT_CONFIG.fiscal.label_by.value,
     "year_basis": DEFAULT_CONFIG.effective_year_basis.value,
     "date_order": DEFAULT_CONFIG.date_order.value,
     "month_number": DEFAULT_CONFIG.month_number.value,
     "two_digit_pivot": DEFAULT_CONFIG.two_digit_pivot,
     "week_starts_on": _WEEKDAYS[DEFAULT_CONFIG.week_starts_on],
+    "week_numbering": DEFAULT_CONFIG.week_numbering.value,
     "anchor": DEFAULT_CONFIG.anchor.value,
     "weekend": [_WEEKDAYS[d] for d in sorted(DEFAULT_CONFIG.weekend)],
     "holidays": sorted(d.isoformat() for d in DEFAULT_CONFIG.holidays),
 }
 
-_SETTINGS = (
-    # The fiscal settings reach every match. Whether the fiscal calendar went into a date
-    # cannot be read off the answer: "15-20 June FY25" is calendar days, on calendar basis,
-    # in a year the fiscal calendar chose. Every other start month is tried, because one
-    # can miss -- "October of this fiscal year" moves only for a November start.
-    _Setting(
-        "fiscal_start_month",
-        tuple(m for m in range(1, 13) if m != _DEFAULT_FISCAL_START),
-        False, None,
-        f"The fiscal year is taken to start in {calendar.month_name[_DEFAULT_FISCAL_START]}. "
-        "Pass fiscal_start_month if the organisation's starts in another month.",
-    ),
-    _Setting(
-        "fiscal_year_label", (YearLabel.START_YEAR.value,), True, None,
-        "A fiscal year is taken to be named by the calendar year it ends in. Pass "
-        "fiscal_year_label 'start_year' if it is named by the year it starts in.",
-    ),
-    # Tried with the fiscal year starting in every month when that is left out too: "last
-    # quarter" reads the same on a fiscal year starting in April as on the calendar, and
-    # three months later on one starting in February.
-    _Setting(
-        "year_basis", (Basis.FISCAL.value,), True, None,
-        "A year or period that does not say fiscal or calendar is read on the calendar "
-        "year. Pass year_basis 'fiscal' if it means the fiscal year.",
-        together=(
-            "fiscal_start_month", tuple(range(1, 13)),
-            " Read on the fiscal year, it would also depend on the month that year starts "
-            "in: pass fiscal_start_month as well.",
+def _others(chosen: Any, *values: Any) -> tuple[Any, ...]:
+    return tuple(v for v in values if v != chosen)
+
+
+def _tried(chosen: Mapping[str, Any]) -> tuple[_Setting, ...]:
+    """Each setting, the values to try in place of the one ``chosen``, and what to say of
+    it. The chosen ones are the library's defaults, or those of a host's config that it did
+    not itself choose, so the words go by what they are."""
+    label_ends = chosen["fiscal_year_label"] == YearLabel.END_YEAR.value
+    fiscal = chosen["year_basis"] == Basis.FISCAL.value
+    order = chosen["date_order"]
+    number_is_day = chosen["month_number"] == MonthNumber.DAY.value
+    pivot = chosen["two_digit_pivot"]
+    iso = chosen["week_numbering"] == WeekNumbering.ISO.value
+    anchored = chosen["anchor"] == Anchor.ANCHORED.value
+    return (
+        # The fiscal settings reach every match. Whether the fiscal calendar went into a date
+        # cannot be read off the answer: "15-20 June FY25" is calendar days, on calendar basis,
+        # in a year the fiscal calendar chose. Every other start month is tried, because one
+        # can miss -- "October of this fiscal year" moves only for a November start.
+        _Setting(
+            "fiscal_start_month", _others(chosen["fiscal_start_month"], *range(1, 13)),
+            False, None,
+            "The fiscal year is taken to start in "
+            f"{calendar.month_name[chosen['fiscal_start_month']]}. "
+            "Pass fiscal_start_month if the organisation's starts in another month.",
         ),
-    ),
-    _Setting(
-        "date_order", (DateOrder.MDY.value, DateOrder.YMD.value), True, "numeric",
-        "All-number dates are read day first (DMY). Pass date_order 'MDY' if they are "
-        "written month first, as in the US, or 'YMD' if year first.",
-    ),
-    _Setting(
-        "month_number", (MonthNumber.YEAR.value,), True, "digit",
-        "Two digits after a month name are read as a day: 'jan 24' is 24 January. Pass "
-        "month_number 'year' if they are a year.",
-    ),
-    # The other convention in wide use, not the far ends of the range: Windows and Excel
-    # read two-digit years as 1930-2029, where this library reads 1969-2068 (POSIX). The
-    # two agree on '00-'29 and '69-'99, so only '30-'68 is reported -- where the century
-    # is genuinely in doubt -- and "FY24" is not offered as 1924.
-    _Setting(
-        "two_digit_pivot",
-        tuple(p for p in (29,) if p != DEFAULT_CONFIG.two_digit_pivot),
-        True, "digit",
-        f"Two-digit years are read as {1901 + DEFAULT_CONFIG.two_digit_pivot} to "
-        f"{2000 + DEFAULT_CONFIG.two_digit_pivot}; Windows and Excel read them as 1930 to "
-        "2029. Pass two_digit_pivot to choose, or write the year in full.",
-    ),
-    # The days a week starts on somewhere: Monday (ISO, most of the world), Sunday (the
-    # US, Canada, Japan) and Saturday (parts of the Middle East). No country starts it on
-    # another day. Both are tried, because "Saturday last week" moves only for the last.
-    _Setting(
-        "week_starts_on", ("sunday", "saturday"), True, None,
-        "Weeks are taken to start on Monday. Pass week_starts_on if they start on another "
-        "day.",
-    ),
-    _Setting(
-        "anchor", (Anchor.ROLLING.value,), True, "relative",
-        "'Last month' and the like are read as whole calendar periods before the current "
-        "one. Pass anchor 'rolling' to count back from today instead.",
-    ),
-)
+        _Setting(
+            "fiscal_year_label",
+            _others(chosen["fiscal_year_label"], *(y.value for y in YearLabel)), True, None,
+            f"A fiscal year is taken to be named by the calendar year it "
+            f"{'ends' if label_ends else 'starts'} in. Pass fiscal_year_label "
+            f"'{'start_year' if label_ends else 'end_year'}' if it is named by the year it "
+            f"{'starts' if label_ends else 'ends'} in.",
+        ),
+        # Tried with the fiscal year starting in every month when that is left out too: "last
+        # quarter" reads the same on a fiscal year starting in April as on the calendar, and
+        # three months later on one starting in February.
+        _Setting(
+            "year_basis",
+            _others(chosen["year_basis"], Basis.CALENDAR.value, Basis.FISCAL.value), True, None,
+            "A year or period that does not say fiscal or calendar is read on the "
+            f"{'fiscal' if fiscal else 'calendar'} year. Pass year_basis "
+            f"'{'calendar' if fiscal else 'fiscal'}' if it means the "
+            f"{'calendar' if fiscal else 'fiscal'} year.",
+            together=None if fiscal else (
+                "fiscal_start_month", tuple(range(1, 13)),
+                " Read on the fiscal year, it would also depend on the month that year starts "
+                "in: pass fiscal_start_month as well.",
+            ),
+        ),
+        _Setting(
+            "date_order", _others(order, *(d.value for d in DateOrder)), True, "numeric",
+            f"All-number dates are read {_ORDER_WORDS[order]} first ({order}). Pass date_order "
+            + ", or ".join(
+                f"'{other}' if {words}" for other, words in _ORDER_IF.items() if other != order
+            ) + ".",
+        ),
+        _Setting(
+            "month_number", _others(chosen["month_number"], *(n.value for n in MonthNumber)),
+            True, "digit",
+            f"Two digits after a month name are read as a {'day' if number_is_day else 'year'}: "
+            f"'jan 24' is {'24 January' if number_is_day else 'January 2024'}. Pass month_number "
+            f"'{'year' if number_is_day else 'day'}' if they are a "
+            f"{'year' if number_is_day else 'day'}.",
+        ),
+        # The other convention in wide use, not the far ends of the range: Windows and Excel
+        # read two-digit years as 1930-2029, where this library reads 1969-2068 (POSIX). The
+        # two agree on '00-'29 and '69-'99, so only '30-'68 is reported -- where the century
+        # is genuinely in doubt -- and "FY24" is not offered as 1924.
+        _Setting(
+            "two_digit_pivot", _others(pivot, 68 if pivot == 29 else 29), True, "digit",
+            f"Two-digit years are read as {1901 + pivot} to {2000 + pivot}; "
+            + ("POSIX reads them as 1969 to 2068" if pivot == 29
+               else "Windows and Excel read them as 1930 to 2029")
+            + ". Pass two_digit_pivot to choose, or write the year in full.",
+        ),
+        # The days a week starts on somewhere: Monday (ISO, most of the world), Sunday (the
+        # US, Canada, Japan) and Saturday (parts of the Middle East). No country starts it on
+        # another day. All are tried, because "Saturday last week" moves only for the last.
+        _Setting(
+            "week_starts_on", _others(chosen["week_starts_on"], *_WEEK_STARTS), True, None,
+            f"Weeks are taken to start on {chosen['week_starts_on'].capitalize()}. Pass "
+            "week_starts_on if they start on another day.",
+        ),
+        # With the week starting on each day when that is left out too: counted from 1 January
+        # in weeks from Monday, week 10 of 2026 is the ISO one, and from Sunday it is not.
+        _Setting(
+            "week_numbering", _others(chosen["week_numbering"], *(n.value for n in WeekNumbering)),
+            True, "week number",
+            ("Numbered weeks are ISO weeks, Monday to Sunday. Pass week_numbering 'january_1' "
+             "if week 1 is the one that holds 1 January, as in the US and Excel." if iso else
+             "Weeks are numbered from the one that holds 1 January. Pass week_numbering 'iso' "
+             "if they are ISO weeks."),
+            together=None if not iso else (
+                "week_starts_on", _WEEK_STARTS,
+                " Counted from 1 January, they would also depend on the day a week starts: "
+                "pass week_starts_on as well.",
+            ),
+        ),
+        _Setting(
+            "anchor", _others(chosen["anchor"], *(a.value for a in Anchor)), True, "relative",
+            "'Last month' and the like are read as whole calendar periods before the current "
+            "one. Pass anchor 'rolling' to count back from today instead." if anchored else
+            "'Last month' and the like are counted back from today. Pass anchor 'anchored' for "
+            "whole calendar periods before the current one.",
+        ),
+    )
 
-#: The weekend tried in place of Saturday and Sunday, for the reading under it: Friday
-#: and Saturday is the other weekend much of the world keeps.
-_OTHER_WEEKEND = ["friday", "saturday"]
 
-_WEEKEND_NOTE = (
-    "Business days are counted with Saturday and Sunday as the weekend. Pass weekend if "
-    "the organisation's falls on other days."
-)
-_HOLIDAYS_NOTE = (
-    "Business days are counted with no holidays. Pass holidays, the organisation's "
-    "non-working dates, to skip them."
-)
+_WEEK_STARTS = ("monday", "sunday", "saturday")
+_ORDER_WORDS = {"DMY": "day", "MDY": "month", "YMD": "year"}
+_ORDER_IF = {
+    "DMY": "they are written day first",
+    "MDY": "they are written month first, as in the US",
+    "YMD": "year first",
+}
+
+def _weekend_tried(weekend: list[str]) -> tuple[list[str], str]:
+    """The weekend tried in place of ``weekend``, and what to say of it. Friday and Saturday
+    is the other weekend much of the world keeps."""
+    usual, other = ["saturday", "sunday"], ["friday", "saturday"]
+    *first, last = [day.capitalize() for day in weekend] or ["no day"]
+    days = f"{', '.join(first)} and {last}" if first else last
+    return (
+        other if weekend == usual else usual,
+        f"Business days are counted with {days} as the weekend. Pass weekend if "
+        "the organisation's falls on other days.",
+    )
+
+
+def _holidays_note(holidays: list[str]) -> str:
+    counted = f"{len(holidays)} holidays" if len(holidays) > 1 else "one holiday"
+    return (
+        f"Business days are counted with {counted if holidays else 'no holidays'}. Pass "
+        "holidays, the organisation's non-working dates, to skip them."
+    )
+
 
 #: How far today is moved to see which dates count from it. Over a year, so that a week,
 #: a month, a quarter and a year all change, and a year with no year written lands on
@@ -485,6 +556,8 @@ _LATER = timedelta(days=400)
 #: these. Digits apart by spaces alone are never read as a date ("03 04 2024" is not one),
 #: so words without this cannot depend on the date order.
 _NUMERIC_DATE = re.compile(r"\d\s*[-/.]\s*\d")
+#: Text that may number a week: a digit, and "week", "wk" or "W10". ("CW" and "KW" are ISO.)
+_WEEK_NUMBER = re.compile(r"(?=.*\d).*(?<![a-z])w(?:eek|k|\s*\d)", re.IGNORECASE | re.DOTALL)
 
 
 def _copied(value: Any) -> Any:
@@ -503,6 +576,7 @@ def _settings_of(cfg: WranglerConfig) -> dict[str, Any]:
         "month_number": cfg.month_number.value,
         "two_digit_pivot": cfg.two_digit_pivot,
         "week_starts_on": _WEEKDAYS[cfg.week_starts_on],
+        "week_numbering": cfg.week_numbering.value,
         "anchor": cfg.anchor.value,
         "weekend": [_WEEKDAYS[d] for d in sorted(cfg.weekend)],
         "holidays": sorted(d.isoformat() for d in cfg.holidays),
@@ -521,6 +595,7 @@ def _config(
         month_number=MonthNumber(chosen["month_number"]),
         two_digit_pivot=chosen["two_digit_pivot"],
         week_starts_on=_WEEKDAYS.index(chosen["week_starts_on"]),
+        week_numbering=WeekNumbering(chosen["week_numbering"]),
         anchor=Anchor(chosen["anchor"]),
         weekend=tuple(_WEEKDAYS.index(d) for d in chosen["weekend"]),
         holidays=frozenset(date.fromisoformat(d) for d in chosen["holidays"]),
@@ -545,10 +620,12 @@ def resolve_dates(
     month_number: MonthNumber | str | None = None,
     two_digit_pivot: int | str | None = None,
     week_starts_on: int | str | None = None,
+    week_numbering: WeekNumbering | str | None = None,
     anchor: Anchor | str | None = None,
     weekend: list[str] | tuple[str, ...] | str | None = None,
     holidays: list[str | date] | tuple[str | date, ...] | str | None = None,
     config: WranglerConfig | None = None,
+    assumed: Iterable[str] = (),
     strictness: str | None = None,
     min_confidence: float = 0.0,
     comparisons: bool = False,
@@ -568,6 +645,11 @@ def resolve_dates(
     host chose it. A setting passed as well overrides the config's for this call, which is
     how a model's argument and an organisation's settings combine.
 
+    ``assumed`` names the settings of ``config`` nobody chose -- the organisation never said
+    how it writes dates, and the config holds a default: ``assumed=["date_order"]``. They
+    are used, and reported like any setting left out when they changed an answer. A config
+    cannot tell a default from the same value chosen, so the host says.
+
     ``comparisons=True`` gives each match the periods it is usually set beside, under
     ``comparisons``: ``previous`` (:meth:`DateRange.previous`) and ``year_earlier``
     (:meth:`DateRange.year_earlier`), each with its first and last day, or null for an
@@ -576,7 +658,7 @@ def resolve_dates(
 
     That makes a call several reads of the text where :func:`parse` is one -- milliseconds,
     nothing beside a model's turn, but :func:`parse` is the one for bulk work.
-    ``config``, ``strictness`` (default: the config's, else "balanced"),
+    ``config``, ``assumed``, ``strictness`` (default: the config's, else "balanced"),
     ``min_confidence`` and ``comparisons`` are for Python and the CLI, not the tool schema.
 
     Returns a JSON-ready dict matching :data:`OUTPUT_SCHEMA`, each match carrying
@@ -587,6 +669,8 @@ def resolve_dates(
         raise ToolInputError(f"text must be a string, got {type(text).__name__}")
     if config is not None and not isinstance(config, WranglerConfig):
         raise TypeError(f"config must be a WranglerConfig, got {type(config).__name__}")
+    if config is None and assumed:
+        raise TypeError("assumed= names settings of config=, and there is no config")
     base = DEFAULT_CONFIG if config is None else config
     if strictness is None:
         strictness = base.strictness
@@ -604,6 +688,7 @@ def resolve_dates(
         "month_number": month_number,
         "two_digit_pivot": two_digit_pivot,
         "week_starts_on": week_starts_on,
+        "week_numbering": week_numbering,
         "anchor": anchor,
         "weekend": weekend,
         "holidays": holidays,
@@ -613,8 +698,8 @@ def resolve_dates(
     # Copies: the answer hands these lists to the caller, and _DEFAULTS is shared.
     chosen = {name: _copied(given.get(name, defaults[name])) for name in raw}
     cfg = _config(chosen, strictness, base)
-    # A config is the host's choice of every setting in it, so nothing is assumed.
-    left_out = set() if config is not None else set(raw) - set(given)
+    # A config is the host's choice of every setting in it but those it says are not.
+    left_out = (set(raw) if config is None else _named(assumed, raw)) - set(given)
 
     found, diags = diagnose(text, today=day, config=cfg)
     found = [m for m in found if m.confidence >= min_confidence]
@@ -631,10 +716,10 @@ def resolve_dates(
             "matches": [_where(m) for m, moves in zip(found, relative, strict=True) if moves],
         })
     read = _Reads(text, day, strictness, base)
-    for setting in _SETTINGS:
+    for setting in _tried(chosen) if left_out else ():
         if setting.name not in left_out:
             continue
-        reached = _reach(setting.reach, found, relative)
+        reached = _reach(setting.reach, found, relative, text)
         if not reached:
             continue
         changed, only_together = _changed_by(
@@ -651,17 +736,18 @@ def resolve_dates(
     if "weekend" in left_out or "holidays" in left_out:
         business = _business(read, chosen, found)
         if business and "weekend" in left_out:
+            other_weekend, note = _weekend_tried(chosen["weekend"])
             assumptions.append({
                 "setting": "weekend",
                 "assumed": _copied(chosen["weekend"]),
-                "note": _WEEKEND_NOTE,
-                "matches": _otherwise_for(business, "weekend", [_OTHER_WEEKEND], read, chosen),
+                "note": note,
+                "matches": _otherwise_for(business, "weekend", [other_weekend], read, chosen),
             })
         if business and "holidays" in left_out:
             assumptions.append({
                 "setting": "holidays",
                 "assumed": _copied(chosen["holidays"]),
-                "note": _HOLIDAYS_NOTE,
+                "note": _holidays_note(chosen["holidays"]),
                 "matches": [_where(m) for m in business],
             })
 
@@ -681,6 +767,20 @@ def resolve_dates(
         "diagnostics": [_diagnostic(d) for d in diags],
         "version": __version__,
     }
+
+
+def _named(names: Iterable[str], settings: Mapping[str, Any]) -> set[str]:
+    """``names`` as a set, each one of ``settings``. The host's to get right, not a model's."""
+    if isinstance(names, str):
+        raise TypeError(f"assumed must be a collection of setting names, got {names!r}")
+    out = set(names)
+    unknown = sorted(str(name) for name in out if name not in settings)
+    if unknown:
+        raise ValueError(
+            f"assumed holds {', '.join(map(repr, unknown))}; the settings are "
+            f"{', '.join(settings)}"
+        )
+    return out
 
 
 def _readings(text: str, day: date, cfg: WranglerConfig) -> dict[tuple[int, int], DateRange]:
@@ -740,7 +840,9 @@ def _relative(text: str, day: date, cfg: WranglerConfig, found: list[DateMatch])
     return [m.span not in other or _moved(m, other) is not None for m in found]
 
 
-def _reach(reach: str | None, found: list[DateMatch], relative: list[bool]) -> list[DateMatch]:
+def _reach(
+    reach: str | None, found: list[DateMatch], relative: list[bool], text: str
+) -> list[DateMatch]:
     """The matches a setting can change.
 
     It only skips work: when it is empty the setting is not tried, and when it is not, the
@@ -750,6 +852,7 @@ def _reach(reach: str | None, found: list[DateMatch], relative: list[bool]) -> l
     - "relative": anchoring applies only to periods counted from today.
     - "numeric": the date order applies only to all-number dates.
     - "digit": "jan 24" means the day or the year only where there are digits.
+    - "week number": weeks are numbered only where there is a "week", "wk" or "W10".
     """
     if reach is None:
         return found
@@ -759,6 +862,9 @@ def _reach(reach: str | None, found: list[DateMatch], relative: list[bool]) -> l
         return [m for m in found if _NUMERIC_DATE.search(normalize(m.text).text)]
     if reach == "digit":
         return [m for m in found if any(ch.isdigit() for ch in m.text)]
+    if reach == "week number":
+        # A run says "week" once: "10 to 12" beside "weeks 8 and", so by the text, not the match.
+        return found if _WEEK_NUMBER.match(normalize(text).text) else []
     raise AssertionError(reach)
 
 

@@ -226,13 +226,25 @@ It applies to `this/last/next week`, multi-week spans, and `this Tuesday` — wh
 weekend is the Saturday–Sunday pair, and on a Sunday-start calendar that pair straddles the
 week boundary, so following the setting would split it.
 
-Nor to **numbered weeks**. `week 42`, `2026-W42`, `CW42` and `KW 42` are ISO 8601 weeks,
-which are Monday to Sunday by definition — renumbering them from Sunday would make one label
-mean different days under different settings. The ISO year is not the calendar year
+Nor, by itself, to **numbered weeks**. `week 42`, `2026-W42`, `CW42` and `KW 42` are ISO
+8601 weeks, which are Monday to Sunday by definition. The ISO year is not the calendar year
 either: `2026-W01` begins on 29 December 2025, and some years have a week 53 and others do
 not. Asking for one that does not exist is refused with a diagnostic, not rounded into the
 next year. A bare `W42` is treated like a bare month name and needs a cue (`in W42`),
 because on its own it is just as likely a part number.
+
+Where weeks are counted from the one that holds 1 January, as in the US and in Excel's
+`WEEKNUM`, say so with `week_numbering`. Weeks then start on `week_starts_on`:
+
+```python
+us = WranglerConfig(week_starts_on=6, week_numbering=WeekNumbering.JANUARY_1)
+parse("week 10 of 2026", config=us)          # Sun 1 – Sat 7 March
+parse("week 10 of 2026")                     # Mon 2 – Sun 8 March, the ISO week
+parse("2026-W10", config=us)                 # Mon 2 – Sun 8 March: this form says ISO
+```
+
+`2026-W10`, `CW10`, `KW 10` and `ISO week 10` are ISO weeks on either setting, and so are
+the weeks joined to one: `2026-W10 to W12`.
 
 A week numbered *in* something is that thing's week, not an ISO week: `fiscal week 3`,
 `week 3 of FY25` and `week 3 of January` count seven days at a time from the period's first
@@ -396,7 +408,7 @@ tenants on different fiscal calendars.
 
 ```python
 from date_wrangler import (
-    Anchor, DateOrder, FiscalCalendar, MonthNumber, WranglerConfig, YearLabel,
+    Anchor, DateOrder, FiscalCalendar, MonthNumber, WeekNumbering, WranglerConfig, YearLabel,
 )
 
 WranglerConfig(
@@ -405,6 +417,7 @@ WranglerConfig(
     date_order=DateOrder.MDY,             # how to read 03/04/2024
     month_number=MonthNumber.YEAR,        # what "jan 24" means
     week_starts_on=6,                     # 0=Monday (default), 6=Sunday for the US
+    week_numbering=WeekNumbering.ISO,     # or JANUARY_1: week 1 holds 1 January
     weekend=(5, 6),                       # non-working days, for "business days"
     holidays=frozenset(),                 # yours to supply; never guessed
     year_basis="fiscal",                  # undeclared years and periods; calendar by default
@@ -460,6 +473,20 @@ March` is last March. `from 1 March`, `after 31 March`, `on or after`, `not befo
 and `until` may point ahead — "the new price applies from 1 March" — and keep the year in
 progress. And a span that ends on a period counted from today — `15 March to last month`,
 `March to today` — starts before it.
+
+**A span with no year** that runs over the year's end is the latest one that has begun, on
+either basis. Asked in June 2026, `November to January` is November 2025 to January 2026.
+On an April fiscal year, asked in December 2026, `between 15 March and 20 April` is that
+spring's. A weekday can say otherwise: `Monday 16 November to 10 January`, asked in June
+2026, is the November to come, whose 16th is a Monday. A span that sits inside the year in progress stays in it, as a month does.
+
+**A year counted from this one** — `last year`, `next fiscal year`, `two years ago` — goes
+with the period beside it, `Q1 last year` or `last year's Q1`, and with the rest of its list
+or span: `January and March last year`, `Q1 to Q3 last year`, `last year's Q1 and Q3`. Not
+over a `vs`: in `Q2 vs Q1 last year` the Q2 is this year's, at 0.7. `November to January last
+year` is the one that ended last year, at 0.7, since it may be the one that began then.
+`The previous year` counts from a year written beside it: `Q1 2024 vs Q1 the previous year`
+is 2024 and 2023, where `Q1 last year` is last year's beside any other.
 
 ```python
 parse("Q1 2024")                           # January to March 2024
@@ -584,7 +611,7 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | A comma or weekday inside the date | `June, 2013`, `12 March, 2014`, `Q1, 2024`, `Friday, 15 March 2024` — one date, and a weekday that does not match it is flagged |
 | Months as numbers | `2024-03`, `2024/03`, `03/2024`, `03-2024` |
 | Abbreviations and run-together forms | `Sept. 2013`, `Mar. 15, 2024`, `FEB.2018`, `15MAR2024`, `13june2018`, `01may 2018`, `may'18`, `June' 2018`, `Mar-15-2024` |
-| Ranges | `Q1 to Q2`, `Jan–Mar`, `from April to September 2024`, `Nov to Feb` (wraps), `2024-03-15/2024-03-20`, `1-4-2018-31-5-2018`, `the years 2012 through 2014`, and a year written once at the end: `Jan-Mar 24`, `Nov-Feb 24` (November 2023 to February 2024). Two spans side by side each keep their own year: `Q1-Q3 2024 vs Q1-Q3 2025`, `compare Jan-Mar 2024 with Jan-Mar 2025` |
+| Ranges | `Q1 to Q2`, `Jan–Mar`, `from April to September 2024`, `Nov to Feb` (over the year's end; the latest one begun), `2024-03-15/2024-03-20`, `1-4-2018-31-5-2018`, `the years 2012 through 2014`, and a year written once at the end: `Jan-Mar 24`, `Nov-Feb 24` (November 2023 to February 2024). Two spans side by side each keep their own year: `Q1-Q3 2024 vs Q1-Q3 2025`, `compare Jan-Mar 2024 with Jan-Mar 2025` |
 | Up to today | `01/06/2018 to till date`, `from 01/06/2018 till date`, `April 2015 to till date`, `1st march 2018 to as on date`, `from 2012 to present`, `2012-present`, `1 June 2018 up till now`, `June 2018 till present`, `1 June 2018 to-date`, `as on date`, `as of now`. A `from` or `since` day with an end written after it ends there, not open-ended |
 | Open-ended | `since March`, `from Q1 onwards`, `up to March 2024`, `before 2024`, `after FY24`, `prior to 2012`, `pre-2012`, `pre 2012`, `post-2012`, `2012 and later`, `in or after 2012`, `starting 2012`, `beginning March 2024` (March onwards), `not later than March 2024`, `w.e.f. 1 April 2024`, and as a query writes them: `>= 2024-03-15` |
 | Counted from a date | `3 days before 15 March 2024`, `two weeks after 1 April`, `a year after March 2024`, `the day after 15 March`, `3 days earlier than 15 March 2024`, `1 April 2024 + 2 weeks`, `3 business days before 18 March 2024`, `5 business days from 3 March` |
@@ -948,8 +975,8 @@ setting at its other values, and a default that moved no date is not reported. `
 reports the day-first order and the US reading; `13/04/2024`, which has only one reading,
 reports nothing. The settings tried are the fiscal start month (all twelve) and label, the
 year basis, the date order, what `jan 24` means, the century of a two-digit year (against
-the 1930-2029 that Windows and Excel use), the week start (Monday, Sunday, Saturday),
-anchoring, today, and, for business days, the weekend and holidays. Each other reading
+the 1930-2029 that Windows and Excel use), the week start (Monday, Sunday, Saturday), how
+weeks are numbered, anchoring, today, and, for business days, the weekend and holidays. Each other reading
 changes that one setting and keeps the rest. The year basis is also tried with the fiscal
 year starting in every month, when the start month was left out too: `last quarter` is the
 calendar's on an April year and three other months on a February one, so it is listed,
@@ -1016,10 +1043,21 @@ tool.resolve_dates("Q1 FY26", config=cfg, comparisons=True)
 ```
 
 Every setting in the config counts as given, so none is tried or reported as an
-assumption; an argument the model sends overrides the config's for that call. With
+assumption; an argument the model sends overrides the config's for that call.
+
+A config often holds settings nobody chose: the organisation gave its fiscal year, and
+never said how it writes dates. Name those in `assumed`, and they are reported as any
+setting left out is, when they changed an answer:
+
+```python
+result = tool.call({"text": "orders on 03/04/2024"}, config=cfg, assumed=["date_order"])
+result["assumptions"][0]["setting"]                 # "date_order": read as 3 April, or 4 March
+```
+
+A config cannot tell a default from the same value chosen, so the host has to say. With
 `comparisons=True` each match also carries `comparisons: {previous, year_earlier}`, each
 with its first and last day, or null for an open-ended range — inside the match, under its
-own name, so a model cannot take it for a date the question named. Both switches are for
+own name, so a model cannot take it for a date the question named. All three are for
 the host, not in the schema the model sees.
 
 To tell the model how dates are read before it writes anything itself — a SQL condition,

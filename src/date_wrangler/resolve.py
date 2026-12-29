@@ -24,6 +24,7 @@ from .calendars import (
     is_business_day,
     iso_week_range,
     month_range,
+    numbered_week_range,
     quarter_range,
     week_range,
     year_range,
@@ -200,6 +201,10 @@ def _month_year(month: int, today: date, cfg: WranglerConfig, basis: Basis) -> i
 # ---------------------------------------------------------------------------
 
 
+#: A week by its number in a year, which moves with the year and not by it.
+_NUMBERED = (Kind.ISO_WEEK, Kind.NUMBERED_WEEK)
+
+
 def default_year_for(spec: Spec, today: date, cfg: WranglerConfig) -> int | None:
     """The year :func:`resolve` would assume for ``spec``, or None if it needs none.
 
@@ -222,6 +227,8 @@ def default_year_for(spec: Spec, today: date, cfg: WranglerConfig) -> int | None
     if spec.kind is Kind.ISO_WEEK:
         # The ISO year, on any basis: 31 December 2025 is in week 1 of 2026.
         return today.isocalendar()[0]
+    if spec.kind is Kind.NUMBERED_WEEK:
+        return today.year
     return _default_year(today, cfg, _basis_for(spec, cfg))
 
 
@@ -393,7 +400,7 @@ def _resolve_named(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
         base = _resolve_core(spec, today, cfg)
         # An ISO week takes its offset in its year, in _resolve_core: week 3 of next year is
         # not this year's week 3 a year on.
-        if spec.year_offset and spec.kind is not Kind.ISO_WEEK:
+        if spec.year_offset and spec.kind not in _NUMBERED:
             base = _shift_years(base, spec.year_offset)
         if spec.through_today and spec.sub_period is None:
             base = _to_date(base, spec, today)
@@ -810,9 +817,12 @@ def _resolve_core(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
         )
         return _run_of_weeks(nearest, spec)
 
-    if spec.kind is Kind.ISO_WEEK:
+    if spec.kind in _NUMBERED:
         if spec.index is None:
             raise UnresolvableSpec("a week number spec needs a week")
+        if spec.kind is Kind.NUMBERED_WEEK:
+            year = (spec.year if spec.year is not None else today.year) + (spec.year_offset or 0)
+            return numbered_week_range(year, spec.index, cfg.week_starts_on)
         # The ISO year, not the calendar year: on 31 December 2026 the current week is
         # week 53 of 2026, but on 1 January 2027 it is still week 53 of *2026*. A year
         # named from this one -- "week 3 of next year" -- moves that year.

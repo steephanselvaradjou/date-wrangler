@@ -20,7 +20,7 @@ from ._rule_parts import (
     _direction_of,
     _unit_of,
 )
-from ._rules_counted import _p_business_ago
+from ._rules_counted import _is_week_of, _p_business_ago, _week_kind
 from ._rules_periods import _p_ago, _p_half, _p_labelled_period
 from ._rules_relative import _p_in_future
 from .config import WranglerConfig
@@ -366,7 +366,8 @@ def _p_year_then_list(text: str, cfg: WranglerConfig) -> Parts | None:
     for n in re.finditer(r"\d{1,2}", m.group("numbers")):
         number = int(n.group())
         if unit.startswith("w"):
-            spec = Spec(Kind.ISO_WEEK, year=int(year), index=number) if 1 <= number <= 53 else None
+            kind = _week_kind(text, cfg)
+            spec = Spec(kind, year=int(year), index=number) if _is_week_of(kind, number) else None
         else:
             letter = "H" if unit.startswith("h") else "Q"
             spec = _p_labelled_period(f"{year} {letter}{number}", cfg)

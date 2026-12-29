@@ -45,7 +45,7 @@ def main() -> int:
     texts = phrases()
     fast = _answers(texts)
     shortcut = tool._reach
-    tool._reach = lambda reach, found, relative: found  # type: ignore[assignment]
+    tool._reach = lambda reach, found, relative, text: found  # type: ignore[assignment]
     try:
         full = _answers(texts)
     finally:

@@ -220,7 +220,7 @@ def test_a_year_to_date_to_a_week_takes_the_latest_one_begun(today, basis):
 @pytest.mark.parametrize(
     "text,today,basis,start,end",
     [
-        ("week 50 to week 2", TODAY, Basis.FISCAL, date(2025, 12, 8), date(2026, 1, 12)),
+        ("week 50 to week 2", TODAY, Basis.FISCAL, date(2024, 12, 9), date(2025, 1, 13)),
         ("week 40 to today", TODAY, Basis.FISCAL, date(2024, 9, 30), date(2025, 6, 16)),
         (
             "week 40 to today",

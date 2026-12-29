@@ -48,6 +48,7 @@ class Kind(Enum):
     WEEKEND = auto()            # this weekend, next weekend
     DECADE = auto()             # the 1990s
     ISO_WEEK = auto()           # 2026-W42, week 42
+    NUMBERED_WEEK = auto()      # week 42, counted from the week that holds 1 January
 
 
 @dataclass(frozen=True, slots=True)

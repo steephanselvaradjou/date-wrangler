@@ -7,6 +7,44 @@ change that breaks existing callers comes only with a new major version. Entries
 The full notes for each release, with examples, are on the
 [releases page](https://github.com/steephanselvaradjou/date-wrangler/releases).
 
+## 2.8.0 — 2026-12-29
+
+### Added
+
+- `week_numbering`, for `week 10 of 2026`. ISO weeks stay the default. With `january_1`, as
+  in the US and Excel, week 1 is the week that holds 1 January and weeks start on
+  `week_starts_on`. `2026-W10`, `CW10`, `KW 10` and `ISO week 10` are ISO weeks on either.
+  The tool takes it too, `--week-numbering` on the command line, and reports it when it was
+  left out and changes an answer.
+- `assumed=` on `tool.resolve_dates` and `tool.call`: the settings in `config=` that nobody
+  chose. They are reported in `assumptions` when they changed an answer, as a setting left
+  out is. The notes say what the config holds, not the library's default.
+
+### Fixed
+
+- A span with no year that runs over the year's end is the latest one begun, on either
+  basis. **Changes answers:** on an April fiscal year, asked in December 2026, `between 15
+  March and 20 April` was March to April 2027 and is that of 2026. On the calendar year,
+  asked in June 2026, `November to January` was the coming winter's and is the last one's.
+  With a year on either end, with a weekday that says which year, or once the span has
+  begun, nothing changes.
+- A year counted from this one reaches the whole list or span, as a written year does.
+  **Changes answers:** `January and March last year` was this January and last March, and `Q1
+  to Q3 last year` was this year's. `Q1 vs Q2 last year` still sets this year's Q1 against it.
+- `last year's Q1`, `last year Q1`, `Q1 two years ago` and `Q1 the year before last` are one
+  quarter. **Changes answers:** each was the whole year at full confidence, with this year's
+  Q1 beside it.
+- `Q1 last year vs Q1 2024` compares 2025 with 2024. **Changes answers:** the first took both
+  years, and was 2023's at full confidence. `Q1 2024 vs Q1 the previous year` is still 2024
+  and 2023. `Q1 2024 to Q3 last year` ends in 2025; it ended in 2024.
+- A Kelvin sign for the `k` of `week` before a date, as in `week of last Monday`, no longer
+  raises `KeyError`.
+- The first call in a process is several times faster. On one laptop `last month` took
+  1.7 seconds after importing 2.7.1 and now takes 0.3, and `sales in March 2025` took 2
+  seconds and takes 0.15. Every rule was compiled for the first text read, and all of them
+  again for the first with an accent in it. Now each is compiled the first time a word could
+  open it. No answer changes.
+
 ## 2.7.1 — 2026-12-26
 
 ### Added

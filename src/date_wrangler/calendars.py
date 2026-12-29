@@ -170,6 +170,26 @@ def iso_week_range(iso_year: int, week: int) -> DateRange:
     return DateRange(start, start + timedelta(days=7), Grain.WEEK, Basis.CALENDAR)
 
 
+def numbered_week_range(year: int, week: int, week_starts_on: int = 0) -> DateRange:
+    """Week ``week`` of ``year``, where week 1 is the one that holds 1 January.
+
+    Every week is seven days, so week 1 may open in December, and the last of a year may
+    be week 1 of the next. A week that would open in the next year is refused.
+    """
+    if not 1 <= week <= 54:
+        raise ValueError(f"week must be 1-54, got {week}")
+    _check_year(year, f"week {week} of {year}")
+    try:
+        first = week_range(date(year, 1, 1), week_starts_on).start
+        assert first is not None
+        start = first + timedelta(weeks=week - 1)
+        if start.year > year:
+            raise DateRangeOverflow(f"{year} has no week {week}")
+        return DateRange(start, start + timedelta(days=7), Grain.WEEK, Basis.CALENDAR)
+    except OverflowError as exc:
+        raise DateRangeOverflow(f"week {week} of {year} is off the calendar") from exc
+
+
 def day_range(day: date) -> DateRange:
     """A single day as a half-open range."""
     return DateRange(day, day + timedelta(days=1), Grain.DAY, Basis.CALENDAR)
