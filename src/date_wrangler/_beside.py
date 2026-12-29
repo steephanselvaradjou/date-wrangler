@@ -9,10 +9,12 @@ from collections.abc import Sequence
 from ._connectors import _CUE, _WEAK_RULES, _looks_like_a_person, _Raw
 from ._scanning import (
     _BLANKS,
+    _THEN_ISO,
     _in_a_year,
     _is_a_year,
     _opens_a_line,
     _scan,
+    _takes_a_year,
     _year_from_now,
 )
 from .config import WranglerConfig
@@ -25,11 +27,96 @@ _AND_THE_END = re.compile(r"\s+and\s+$", re.IGNORECASE)
 _BETWEEN = re.compile(r"\bbetween\s+$", re.IGNORECASE)
 _THEN_WEEKS = re.compile(r"[\s,:(-]+(?=(?:week|wk))", re.IGNORECASE)
 _MORE_WEEKS = re.compile(r"\d|(?:week|wk)", re.IGNORECASE)
-_A_PLAIN_WEEK = re.compile(r"(?:week|wk)\s*0?([1-5])", re.IGNORECASE)
-#: What comes just before the next week of the same month: "week 1 - design, week 2", "week
-#: 1 and week 2". Not a word that says whose week it is: "and fiscal week 3", "ISO week 3".
-_THE_NEXT_WEEK = re.compile(r"(?:[^\w\s]|\b(?:and|or|to|then|vs|versus|plus))\s*$", re.I)
+_A_PLAIN_WEEK = re.compile(r"(?:week|wk)\s*0?([1-5]),?", re.IGNORECASE)
+#: Just before a week that is not the month's: "fiscal week 3" is another rule's, but "ISO
+#: week 3" opens at "week", and "3 days a week 4 hours each" names no week.
+_ANOTHER_WEEK = re.compile(
+    r"(?:\b(?:a|an|per|each|every|this|next|last|days?|hours?|project|sprint|gestation(?:al)?"
+    r"|pregnancy|course|training|season)[ \t-]*"
+    r"|\biso(?:[ \t-]*8601)?[ \t-]+)\Z",
+    re.IGNORECASE,
+)
+#: Just after one that is counted from something else: "week 5 of employment", "week 4 after
+#: delivery".
+_OF_ANOTHER = re.compile(r"[ \t]+(?:of|after|before|post|since)\b", re.IGNORECASE)
+#: Between two weeks of one month: a few words that join them, whatever they are -- "to",
+#: "as well as", "instead of" -- or any at all where the next opens an item of the line, "week
+#: 1 - kickoff with everybody, week 2 - build". REGRESSION: only "to", "and" and a few were
+#: taken, and "March 2027, week 1 through week 3" ran to week 3 of 2028.
+_JOINS_WEEKS = re.compile(r"[^.!?\n]{1,20}|[^\n]*(?:[^\w\s]|\b(?:and|or|then|to))[ \t]*", re.I)
+#: How near a week is to the "week 3, March 2027" it is listed with.
+_JUST_BEFORE = re.compile(r"(?:[^.:\n]|\bvs\.){1,20}", re.IGNORECASE)
+_QUOTED_YEAR_GAP = re.compile(r"[ \t]*,?[ \t]*'$")
 _THEN_ITS_YEAR = re.compile(r"[\s,(]*$")
+
+
+#: A line that ends with its month, "March 2027:", "## Plan for March 2027".
+_ENDS_THE_LINE = re.compile(r"[ \t]*(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*\r?\n")
+#: The start of an item listed below it: "- ", "* ", "1. ", or a week at the start of a line.
+_ITEM = re.compile(
+    r"[ \t]*(?:(?:[-*+\u2022\u2013\u2014]|\d{1,2}[.)])[ \t]+|(?=(?:week|wk)s?\b))", re.IGNORECASE
+)
+_SAYS_WEEK = re.compile(r"(?:week|wk)s?\s*\d|\d", re.IGNORECASE)
+
+
+def _weeks_under_a_month(raws: list[_Raw], text: str) -> list[_Raw]:
+    """The weeks of a list under a month: "March 2027" and below it "- week 1: design",
+    "- week 2: build". With a week past five among them they are the year's, all of them. A
+    day of that month, "- 5 March", is of its year.
+
+    REGRESSION: "week 1" under "March 2027" ended a span from that March, in January 2028.
+    """
+    if "\n" not in text:
+        return raws
+    out = list(raws)
+    for i, heading in enumerate(raws):
+        if not _is_a_heading(heading, text):
+            continue
+        if i and "\n" not in text[raws[i - 1].end : heading.start]:
+            continue  # "January to March 2027"
+        below: list[int] = []
+        for at in range(i + 1, len(raws)):
+            raw = raws[at]
+            line = text.rfind("\n", 0, raw.start) + 1
+            if _is_a_heading(raw, text) or _ITEM.match(text, line) is None:
+                break
+            if raw.rule in _WEEK_RULES and _SAYS_WEEK.match(text, raw.start):
+                below.append(at)
+            elif (
+                raw.spec.kind is Kind.ABS_DAY
+                and raw.spec.month == heading.spec.month
+                and _takes_a_year(raw.spec)
+                and heading.spec.year is not None
+                and heading.spec.basis is None
+            ):
+                spec = raw.spec.with_(year=heading.spec.year)
+                out[at] = _Raw(raw.rule, spec, raw.start, raw.end)
+        if any((raws[at].spec.index or 0) > 5 for at in below):
+            continue
+        for at in below:
+            raw = raws[at]
+            if raw.spec.year is None and raw.spec.year_offset is None:
+                if _says_another_week(raw, text) or _then_a_year(raws, at, text):
+                    continue
+                spec = heading.spec.with_(sub_period=(raw.spec.index, 1, Grain.WEEK))
+                out[at] = _Raw("month_then_weeks", spec, raw.start, raw.end)
+    return out
+
+
+#: "week 1", and each end of "week 1-2".
+_WEEK_RULES = frozenset({"week_number", "week_span"})
+
+
+def _is_a_heading(raw: _Raw, text: str) -> bool:
+    """A whole month at the end of its line."""
+    spec = raw.spec
+    if spec.kind is not Kind.ABS_MONTH or not _ENDS_THE_LINE.match(text, raw.end):
+        return False
+    plain = Spec(
+        Kind.ABS_MONTH, year=spec.year, month=spec.month, basis=spec.basis,
+        year_offset=spec.year_offset, confidence=spec.confidence,
+    )  # fmt: skip
+    return spec == plain
 
 
 def _weeks_beside_months(raws: list[_Raw], text: str, cfg: WranglerConfig) -> list[_Raw]:
@@ -39,8 +126,8 @@ def _weeks_beside_months(raws: list[_Raw], text: str, cfg: WranglerConfig) -> li
     week 2" is not a span to the middle of March. And a later week on the same line is that
     month's too: "March 2027: week 1 - design, week 2 - build".
     """
-    if not any(raw.rule == "month_then_weeks" for raw in raws):
-        return raws
+    if not any(raw.rule in ("month_then_weeks", "weeks_then_month") for raw in raws):
+        return _weeks_under_a_month(raws, text)
     out: list[_Raw] = []
     month: Spec | None = None
     done = 0
@@ -49,44 +136,96 @@ def _weeks_beside_months(raws: list[_Raw], text: str, cfg: WranglerConfig) -> li
             continue
         gap = text[out[-1].end : raw.start] if out else ""
         if raw.rule == "month_then_weeks":
-            if _ends_a_span(out, gap, text):
+            if _ends_a_span(out, gap, text) or _is_a_verb(raw, text):
                 # With the rest of a list, "March, weeks 2 and 3": each begins with a number.
                 done = i + 1
-                while done < len(raws) and _MORE_WEEKS.match(text, raws[done].start):
+                while (
+                    done < len(raws)
+                    and raws[done].rule == raw.rule
+                    and _MORE_WEEKS.match(text, raws[done].start)
+                ):
                     done += 1
                 month = None
                 out.extend(_month_and_weeks(raw.start, raws[done - 1].end, text, cfg))
                 continue
-            if _is_a_verb(raw, text):
-                out.extend(_month_and_weeks(raw.start, raw.end, text, cfg))
-                continue
-            # "March week 2 last year", as "week 2 of March last year" is.
-            then = raws[i + 1] if i + 1 < len(raws) else None
-            year = _year_from_now(then.spec) if then is not None else None
-            if (
-                then is not None
-                and year is not None
-                and raw.spec.year is None
-                and _BLANKS.match(text[raw.end : then.start])
-            ):
-                raw = _Raw(raw.rule, _in_a_year(raw.spec, *year), raw.start, then.end)
-                done = i + 2
+            if i + 1 < len(raws) and raw.spec.year is None:
+                dated = _with_the_year_after(raw, raws[i + 1], text)
+                if dated is not None:
+                    raw, done = dated, i + 2
             month = raw.spec
         elif (
             month is not None
-            and raw.rule == "week_number"
-            and "\n" not in gap
-            and _THE_NEXT_WEEK.search(gap)
+            and _JOINS_WEEKS.fullmatch(gap)
             and not _then_a_year(raws, i, text)
-            and (week := _A_PLAIN_WEEK.fullmatch(text, raw.start, raw.end)) is not None
+            and (week := _in_the_month(raw, month, text)) is not None
         ):
-            spec = month.with_(sub_period=(int(week.group(1)), 1, Grain.WEEK))
-            out.append(_Raw("month_then_weeks", spec, raw.start, raw.end))
+            out.append(week)
             continue
+        elif raw.rule == "weeks_then_month":
+            # "week 1 vs week 3, March 2027": the one before is that month's too.
+            month = raw.spec
+            at, start = len(out) - 1, raw.start
+            while (
+                at >= 0
+                and _JUST_BEFORE.fullmatch(text, out[at].end, start)
+                and (week := _in_the_month(out[at], month, text)) is not None
+            ):
+                out[at], start, at = week, week.start, at - 1
         else:
             month = None
         out.append(raw)
-    return out
+    return _weeks_under_a_month([_with_whole_brackets(raw, text) for raw in out], text)
+
+
+def _with_whole_brackets(raw: _Raw, text: str) -> _Raw:
+    """The first and the last of "March 2027 (weeks 1 and 3)" without the bracket each has
+    one half of, so that what is written in their place leaves the brackets whole."""
+    if raw.rule != "month_then_weeks":
+        return raw
+    said = text[raw.start : raw.end]
+    if "(" in said and ")" not in said:
+        start = raw.start + said.index("(") + 1
+        while text[start].isspace():
+            start += 1
+        return _Raw(raw.rule, raw.spec, start, raw.end)
+    if ")" in said and "(" not in said:
+        end = raw.start + len(said[: said.index(")")].rstrip())
+        return _Raw(raw.rule, raw.spec, raw.start, end)
+    return raw
+
+
+def _in_the_month(raw: _Raw, month: Spec, text: str) -> _Raw | None:
+    """"week 3" as that month's week, or None where it says it is another."""
+    week = _A_PLAIN_WEEK.fullmatch(text, raw.start, raw.end)
+    if (
+        raw.rule != "week_number"
+        or week is None
+        or _says_another_week(raw, text)
+    ):
+        return None
+    spec = month.with_(sub_period=(int(week.group(1)), 1, Grain.WEEK))
+    return _Raw("month_then_weeks", spec, raw.start, week.end(1))
+
+
+def _says_another_week(raw: _Raw, text: str) -> bool:
+    before = text[max(0, raw.start - 16) : raw.start]
+    return bool(
+        _ANOTHER_WEEK.search(before)
+        or _THEN_ISO.match(text, raw.end)
+        or _OF_ANOTHER.match(text, raw.end)
+    )
+
+
+def _with_the_year_after(raw: _Raw, then: _Raw, text: str) -> _Raw | None:
+    """"March week 2 last year" and "March week 2 '27", as "week 2 of March last year" is;
+    None where what comes next is not its year."""
+    gap = text[raw.end : then.start]
+    if then.rule == "quoted_year" and _QUOTED_YEAR_GAP.fullmatch(gap):
+        return _Raw(raw.rule, raw.spec.with_(year=then.spec.year), raw.start, then.end)
+    year = _year_from_now(then.spec)
+    if year is None or not _BLANKS.match(gap):
+        return None
+    return _Raw(raw.rule, _in_a_year(raw.spec, *year), raw.start, then.end)
 
 
 def _is_a_verb(raw: _Raw, text: str) -> bool:

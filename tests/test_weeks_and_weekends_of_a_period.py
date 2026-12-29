@@ -261,3 +261,199 @@ def test_a_first_name_before_a_month_that_is_also_a_name():
         ("2027-04-01", 1.0),
         ("2027-05-01", 1.0),
     ]
+
+
+@pytest.mark.parametrize("join", [" - ", " to ", " through ", " thru ", " until ", " till "])
+@pytest.mark.parametrize("month", ["March 2027, ", "March 2027 ", "March 2027: "])
+def test_a_run_of_weeks_stays_in_its_month_whatever_joins_it(join: str, month: str):
+    """REGRESSION: "March 2027, week 1 through week 3" ran to week 3 of 2028."""
+    for text in (f"{month}week 1{join}week 3", f"{month}wk 1{join}wk 3", f"{month}week 1{join}3"):
+        (m,) = parse(text, today=TODAY)
+        assert (str(m.start), str(m.end), m.text) == ("2027-03-01", "2027-03-22", text)
+
+
+def test_the_year_of_a_months_week_with_an_apostrophe():
+    for text in ("March week 2 '27", "March week 2, '27", "week 2, March '27", "March '27 week 2"):
+        assert _starts(text) == [("2027-03-08", 1.0)], text
+
+
+def test_a_list_after_a_verb_is_not_the_months():
+    assert parse("we march weeks 2 and 3", today=TODAY) == []
+    assert parse("You may weeks 1, 2 and 3 skip", today=TODAY) == []
+
+
+def test_somebodys_first_months_are_not_the_years():
+    assert _starts("first 3 months last year") == [("2025-01-01", 1.0)]
+    for whose in ("my", "her", "our", "the baby's"):
+        (m,) = parse(f"{whose} first 3 months last year", today=TODAY)
+        assert (m.text, str(m.start), str(m.end)) == ("last year", "2025-01-01", "2026-01-01")
+
+
+def test_a_year_before_the_month_something_is_counted_in():
+    """REGRESSION: "the first week of 2027 March" was the first week of January."""
+    assert _starts("the first week of 2027 March") == [("2027-03-01", 1.0)]
+    assert _starts("the first weekend of 2027 May") == [("2027-05-01", 1.0)]
+    assert _starts("the first weekend of 2027 Q2") == [("2027-04-03", 1.0)]
+    assert _starts("the first week of 2027 may slip") == [("2027-01-01", 1.0)]
+
+
+JOINS = [
+    " to ", " - ", " through ", " thru ", " until ", " till ", " up to ", " upto ", " and ", ", ",
+    " or ", " & ", "; ", " / ", " + ", " vs ", " vs. ", " versus ", " against ", " then ",
+    ", then ", " plus ", " as well as ", " instead of ", " rather than ", " into ",
+]  # fmt: skip
+LAYOUTS = [
+    "{month}, week 1{join}week 3",
+    "{month} week 1{join}week 3",
+    "{month}: wk 1{join}wk 3",
+    "{month} - week 1{join}week 3",
+    "{month} (week 1{join}week 3)",
+    "week 1{join}week 3, {month}",
+]
+
+
+@pytest.mark.parametrize("month", ["March 2027", "Mar-27", "March '27", "March FY27"])
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_two_weeks_beside_a_month_are_what_the_long_form_says(layout: str, month: str):
+    """Whatever joins them: a list of joining words kept leaving some out, and each one left
+    out was a confident answer in another month or another year."""
+    for join in JOINS:
+        short = layout.format(month=month, join=join)
+        long = f"week 1 of {month}{join}week 3 of {month}"
+        assert _dates(short) == _dates(long), short
+
+
+def _dates(text: str) -> list[tuple[str, str]]:
+    return [(str(m.start), str(m.end)) for m in parse(text, today=TODAY)]
+
+
+def test_a_week_that_says_it_is_another_is_not_the_months():
+    assert _starts("ISO week 1 vs week 3, March 2027")[0] == ("2027-01-04", 1.0)
+    assert _starts("March 2027, week 2 and week 3 ISO")[1] == ("2027-01-18", 1.0)
+    text = "March 2027, week 2 we work 3 days a week 4 hours each"
+    assert _starts(text)[1] == ("2026-01-19", 0.7)
+    assert _starts("March 2027, week 2\nweek 3")[1][0] == "2026-01-12"
+
+
+def test_a_weekday_or_working_day_of_a_period_named_before_it():
+    """REGRESSION: "next month's last Friday" was all of next month, and last Friday."""
+    for text, start in (
+        ("next month's last Friday", "2027-01-29"),
+        ("last year's first Monday", "2025-01-06"),
+        ("March 2027's second Tuesday", "2027-03-09"),
+        ("next month's last working day", "2027-01-29"),
+    ):
+        (m,) = parse(text, today=TODAY)
+        assert (str(m.start), m.text) == (start, text)
+        assert (m.end - m.start).days == 1
+    assert _starts("Tom's last Friday at work") == [("2026-12-25", 1.0)]
+
+
+@pytest.mark.parametrize("mark", ["- ", "* ", "\u2022 ", "1. ", "  - ", ""])
+@pytest.mark.parametrize("head", ["March 2027", "March 2027:", "## Plan for March 2027", "Mar-27"])
+def test_weeks_listed_under_a_month_are_that_months(head: str, mark: str):
+    """REGRESSION: "March 2027" and "- week 1: a" below it ran to January 2028."""
+    for blank in ("\n", "\n\n"):
+        text = f"{head}{blank}{mark}week 1: a\n{mark}week 2-3: build"
+        assert _dates(text) == [
+            ("2027-03-01", "2027-04-01"),
+            ("2027-03-01", "2027-03-08"),
+            ("2027-03-08", "2027-03-22"),
+        ], text
+
+
+def test_a_list_under_a_month_that_is_not_of_its_weeks():
+    # Past five: the year's weeks, all of them.
+    assert _dates("March 2027\n- week 4: a\n- week 10: b")[1:] == _dates("week 4, week 10")
+    # A sentence, a span, and a line of prose are no heading and no item.
+    for text in (
+        "We shipped in March 2027.\n- week 1 was hard",
+        "January to March 2027\n- week 1: a",
+        "March 2027\nIn week 1 we rested",
+    ):
+        assert _dates(text)[1] == ("2025-12-29", "2026-01-05"), text
+    # A day of the month has its year, and each month its own weeks.
+    assert _dates("March 2027\n- 1 March: a\n- 5 March: b")[1:] == [
+        ("2027-03-01", "2027-03-02"),
+        ("2027-03-05", "2027-03-06"),
+    ]
+    two = _dates("March 2027\n- week 1: a\nApril 2027\n- week 1: b")
+    assert two[1][0] == "2027-03-01" and two[3][0] == "2027-04-01"
+
+
+def test_a_dash_that_opens_a_line_is_a_bullet_only_in_a_list():
+    whole = [("2027-03-01", "2027-03-06")]
+    assert _dates("1 March 2027\n- 5 March 2027") == whole  # a span broken before its dash
+    assert _dates("1 March 2027 -\n5 March 2027") == whole
+    assert _dates("from 1 March 2027\n- 5 March 2027 we rested") == whole
+    assert len(parse("- 1 March 2027\n- 5 March 2027", today=TODAY)) == 2
+    assert len(parse("1 March 2027\n- 5 March 2027: party", today=TODAY)) == 2
+
+
+def test_a_number_of_something_after_a_dash_is_not_the_last_week():
+    for text in ("5 engineers on leave", "3 tasks open", "5% growth", "12 people joined"):
+        assert _dates(f"March 2027, week 2 - {text}") == [("2027-03-08", "2027-03-15")]
+        assert _dates(f"week 2 - {text}") == _dates("week 2")
+        assert _dates(f"fiscal week 2 - {text}") == _dates("fiscal week 2")
+    for text in ("week 2 - 5", "week 2 - 5 sales", "week 2 - 5 planning", "weeks 2 - 5 tasks open"):
+        assert _dates(text) == _dates("week 2 to week 5"), text
+
+
+def test_a_dash_before_a_far_week_joins_nothing():
+    """REGRESSION: "1 March 2027 - week 1 kickoff" ran to January 2028."""
+    assert _dates("1 March 2027 - week 1 kickoff")[0] == ("2027-03-01", "2027-03-02")
+    assert _dates("November 2027 to week 3") == [("2027-11-01", "2028-01-24")]
+    assert _dates("week 30 - week 4") == [("2026-07-20", "2027-02-01")]
+
+
+@pytest.mark.parametrize("text", [
+    "Delivery in March 2027, week 2. Invoice terms: payment in week 4 after delivery.",
+    "March 2027 week 1: onboarding; probation review in week 4 of employment",
+    "In March 2027 week 2 we review what happened in week 4 of the pilot",
+    "Joined in March 2027, week 2; promoted after week 4 of training",
+    "March 2027 week 2 report covers gestation week 4",
+])  # fmt: skip
+def test_a_week_counted_from_something_else_is_not_the_months(text: str):
+    (_, other) = parse(text, today=TODAY)
+    # This year's week 4, or what comes after it.
+    assert str(other.start) in ("2026-01-19", "2026-01-26") and other.confidence == 0.7
+
+
+def test_the_weeks_of_a_long_plan_line():
+    long = "kickoff with all the stakeholders from product, design and engineering teams"
+    for text in (
+        f"March 2027, week 1 - {long}; week 2 - build; week 3 - test",
+        f"March 2027: week 1 - {long}. Week 2 - build. Week 3 - test.",
+    ):
+        assert [d[0] for d in _dates(text)] == ["2027-03-01", "2027-03-08", "2027-03-15"]
+
+
+def test_what_is_written_in_place_of_weeks_in_brackets_leaves_them_whole():
+    def named(text: str) -> str:
+        return substitute(text, today=TODAY, formatter=lambda r: f"<{r.start:%d%m}>")
+
+    assert named("March 2027 (week 1: design, week 2: build)") == (
+        "March 2027 (<0103>: design, <0803>: build)"
+    )
+    assert named("March 2027 (weeks 1, 2 and 4) x") == "March 2027 (<0103>, <0803> and <2203>) x"
+    assert named("March 2027 (week 1 vs week 3) x") == "March 2027 (<0103> vs <1503>) x"
+    assert named("March 2027 (week 2) x") == "<0803> x"
+
+
+def test_a_span_broken_before_its_dash_with_more_words_after():
+    for text, end in (
+        ("The offer runs 1 March 2027\n- 5 March 2027 only.", "2027-03-06"),
+        ("Monday 1 March 2027\n- Friday 5 March 2027 (Goa)", "2027-03-06"),
+        ("Valid 1 March 2027\n\u2013 31 March 2027 only", "2027-04-01"),
+    ):
+        assert _dates(text) == [("2027-03-01", end)], text
+    # One week under its month is a list of one.
+    assert _dates("March 2027\n- week 2") == [
+        ("2027-03-01", "2027-04-01"),
+        ("2027-03-08", "2027-03-15"),
+    ]
+
+
+def test_two_dates_a_dash_sets_apart_are_not_reported():
+    matches, notes = diagnose("1 March 2027 - week 1 kickoff", today=TODAY)
+    assert len(matches) == 2 and notes == []

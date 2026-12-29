@@ -34,7 +34,7 @@ from ._rule_parts import (
     _year_from_suffix,
     parse_year_token,
 )
-from ._rules_periods import _NTH, _NTH_OF, _target_spec
+from ._rules_periods import _DASHED_YEAR, _NTH, _NTH_OF, _target_spec
 from .config import WeekNumbering, WranglerConfig
 from .spec import Kind, Spec
 from .types import Basis, Grain
@@ -245,6 +245,17 @@ _MORE = "{0,60}"
 _ONE_OR_MORE = "{1,60}"
 
 
+#: "week 2 - 5 engineers on leave", "week 3 - 5% growth", "week 1 - 12 people joined": after
+#: one week and a spaced dash, a number of something, not the week it runs to. Only where
+#: the words say so: "week 10 - 12 sales" and "weeks 2 - 5 engineers on leave" are runs.
+#: REGRESSION: the first ran to week 5.
+_THEN_A_COUNT = (
+    r"[ \t]+-[ \t]+\d{1,3}(?:[ \t]*%|[ \t]+(?:people|staff|men|women)\b"
+    r"|[ \t]+[a-z]{2,}s[ \t]+(?:on|off|out|away|sick|open|closed|done|due|left|pending|remaining"
+    r"|needed|missing|short|free|joined|joining|leaving|shipped|completed|were|are|have)\b)"
+)
+
+
 def _said(unit: str) -> str:
     """The unit said again before a later number, with a fiscal word or without: "week 5",
     "weeks 5", "fiscal week 5" -- "week 3 to fiscal week 5" is one run of fiscal weeks, as
@@ -261,7 +272,7 @@ def _run(unit: str) -> str:
     span = rf"{_WEEK_JOIN}(?:{said})?\d{{1,2}}\b"
     return (
         rf"(?:s{one}(?:{span}|(?:{_LIST_JOIN}(?:{said})?\d{{1,2}}\b){_ONE_OR_MORE})?"
-        rf"|{one}(?:{span}|(?:{_LIST_JOIN}{said}\d{{1,2}}\b){_ONE_OR_MORE})?)"
+        rf"|{one}(?:(?!{_THEN_A_COUNT}){span}|(?:{_LIST_JOIN}{said}\d{{1,2}}\b){_ONE_OR_MORE})?)"
     )
 
 
@@ -301,7 +312,8 @@ def _whole_run(unit: str, number: str) -> str:
     again, any_again = rf"{_LIST_JOIN}{said}{number}\b", rf"{_LIST_JOIN}{said}\d"
     return (
         rf"(?:s{one}(?:{span}|(?:{bare}){_ONE_OR_MORE})?(?!{any_span}|{any_bare})"
-        rf"|{one}(?:{span}|(?:{again}){_ONE_OR_MORE})?(?!{any_span}|{any_again}))"
+        rf"|{one}(?:(?!{_THEN_A_COUNT}){span}|(?:{again}){_ONE_OR_MORE})?"
+        rf"(?!(?!{_THEN_A_COUNT}){any_span}|{any_again}))"
     )
 
 
@@ -530,14 +542,19 @@ _MONTHS_WEEKS = (
 #: span of its weeks.
 _ONE_WEEK_NO = rf"{_WEEK_NO}0?[1-5]\b"
 _PAST_THE_MONTH = r"(?:weeks?\s*|wks?\s*)?(?!0?[1-5]\b)\d"
+_NO_FURTHER = rf"(?!{_WEEK_JOIN}(?:\d|{_PAST_THE_MONTH}))"
 _WEEKS_SAID_ONCE = (
     rf"(?:week|wk)(?:{_list('(?!)', '[1-5]')}{_LISTED_ALONE}"
     rf"|(?:s{_ONE_WEEK_NO}(?:{_WEEK_JOIN}0?[1-5]\b|(?:{_LIST_JOIN}0?[1-5]\b){_MORE})"
-    rf"(?!{_LIST_JOIN}\d)|{_ONE_WEEK_NO}(?:{_WEEK_JOIN}0?[1-5]\b)?)"
-    rf"(?!{_WEEK_JOIN}(?:\d|{_PAST_THE_MONTH})|{_LIST_JOIN}(?:week|wk)s?\s*(?!0?[1-5]\b)\d))"
+    rf"(?!{_LIST_JOIN}\d){_NO_FURTHER}"
+    rf"|{_ONE_WEEK_NO}(?:(?={_THEN_A_COUNT})|(?:{_WEEK_JOIN}0?[1-5]\b)?{_NO_FURTHER}))"
+    rf"(?!{_LIST_JOIN}(?:week|wk)s?\s*(?!0?[1-5]\b)\d))"
 )
+_MONTH_MAYBE_YEAR = rf"{_MONTH}(?:{_DASHED_YEAR}|{_YEAR_SUFFIX})"
 _MONTH_THEN_WEEKS = (
-    rf"{_MONTH}{_YEAR_SUFFIX}(?:[ \t]*\([ \t]*{_MONTHS_WEEKS}[ \t]*\)"
+    rf"{_MONTH_MAYBE_YEAR}(?:[ \t]*\([ \t]*(?:{_MONTHS_WEEKS}[ \t]*\)"
+    # "(week 1 vs week 3)", "(week 1: design, week 2: build)": the first, where another follows.
+    r"|(?:week|wk)\s*0?[1-5]\b(?=[^()\n]{1,80}\b(?:week|wk)\s*0?[1-5]\b[^()\n]{0,80}\)))"
     rf"|(?:[ \t]*[,:][ \t]*|[ \t]+-[ \t]+|[ \t]+){_WEEKS_SAID_ONCE}(?!\s*(?:of|in)\b|[:.]\d))"
 )
 _WEEKS_THEN_MONTH = (
@@ -546,7 +563,8 @@ _WEEKS_THEN_MONTH = (
         for word in ("iso", "fiscal", "financial", "tax", "fy", "cw", "the")
         for gap in (" ", "  ", "-")
     )
-    + rf"{_MONTHS_WEEKS}(?:,[ \t]*|[ \t]+){_MONTH}[ \t]+(?:{_MARKED_YEAR}|{_BARE_YEAR})\b"
+    + rf"{_MONTHS_WEEKS}(?:,[ \t]*|[ \t]+){_MONTH}"
+    rf"(?:[ \t]+(?:{_MARKED_YEAR}|{_BARE_YEAR}|'\d{{2}})\b|{_DASHED_YEAR})"
     r"(?![-/.]\d)"
 )
 
@@ -554,7 +572,7 @@ _WEEKS_THEN_MONTH = (
 def _p_month_then_weeks(text: str, cfg: WranglerConfig) -> Spec | Parts | None:
     """"March 2027, week 2", read as "week 2 of March 2027" is."""
     m = re.fullmatch(
-        rf"\s*({_MONTH}{_YEAR_SUFFIX})[\s,:(-]+(?:week|wk)(.+)", text, re.IGNORECASE
+        rf"\s*({_MONTH_MAYBE_YEAR})[\s,:(-]+(?:week|wk)(.+)", text, re.IGNORECASE
     )
     period = _nth_target(m.group(1), cfg) if m is not None else None
     if m is None or period is None:

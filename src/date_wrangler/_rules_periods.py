@@ -545,6 +545,8 @@ def _target_spec(tail: str, cfg: WranglerConfig) -> Spec | None:
     if re.fullmatch(_DECADE, tail, re.IGNORECASE):
         return _p_decade(tail, cfg)  # "the early 1990s", "mid-1990s"
     tail = re.sub(r"^the\s+", "", tail, flags=re.IGNORECASE)  # "the 1st of the next month"
+    if re.fullmatch(_YEAR_THEN_LABEL, tail, re.IGNORECASE):
+        return _target_spec(" ".join(reversed(tail.split(None, 1))), cfg)
     if re.fullmatch(_NUMERIC_MONTH, tail):
         return _p_numeric_month(tail, cfg)  # "the end of 2024-03"
     dashed = re.fullmatch(
@@ -650,9 +652,15 @@ _ENDING_TARGET = (
 #: "Jun-25" and "Jun25", where the digits are joined to the month. After a space, or before
 #: a year, they are a day: "the last week of March 31", "the first week of June-25, 2027".
 _DASHED_YEAR = r"[-/]?\d{2}(?!\w|[-/.:]\d|,?\s*(?:19|20)\d{2}\b)"
+#: "the first week of 2027 March", "the first weekend of 2027 Q2"; not "the first week of
+#: 2027 may slip". REGRESSION: the first was the first week of January.
+_YEAR_THEN_LABEL = (
+    rf"(?:19|20)\d{{2}}\s+(?:(?!may\s+[a-z]){_MONTH}|q[1-4]|h[12])(?![\w'])(?!\s+\d)"
+)
 _NTH_TARGET = (
     rf"(?:{_ENDING_TARGET}|{_MONTH}(?:{_DASHED_YEAR}|{_YEAR_SUFFIX})|{_QWORD}\s*[1-4](?!\d){_YEAR_SUFFIX}"
-    rf"|h\s*[12](?!\d){_YEAR_SUFFIX}|{_NUMERIC_MONTH}|(?:{_THE_YEAR})?{_YEAR}(?![-/.]\d)"
+    rf"|h\s*[12](?!\d){_YEAR_SUFFIX}|{_NUMERIC_MONTH}|{_YEAR_THEN_LABEL}"
+    rf"|(?:{_THE_YEAR})?{_YEAR}(?![-/.]\d)"
     rf"|(?:the\s+)?(?:{_DIRWORD}|this|current)\s+(?:{_BASIS_WORD}\s+)?{_UNIT}|the\s+{_UNIT}"
     rf"|{_NAMED_BASIS_UNIT}"
     # A single unit needs no article: "last day of month". REGRESSION: it fell through to

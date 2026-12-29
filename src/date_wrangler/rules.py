@@ -69,6 +69,7 @@ from ._rules_counted import (
     _QUANTITY,
     _SUB_DAY,
     _SUB_DAY_COUNT,
+    _THEN_A_COUNT,
     _WEEK_JOIN,
     _WEEK_LIST,
     _WEEK_NO,
@@ -511,7 +512,8 @@ RULES: tuple[Rule, ...] = (
     Rule("week_list", rf"\b{_WEEKS_LISTED}", _p_week_list),
     Rule(
         "week_span",
-        rf"\b{_WEEK_WORD}s?{_WEEK_NO}\d{{1,2}}{_WEEK_JOIN}\d{{1,2}}\b{_WEEK_YEAR_SUFFIX}",
+        rf"\b{_WEEK_WORD}(?:s{_WEEK_NO}\d{{1,2}}|{_WEEK_NO}\d{{1,2}}(?!{_THEN_A_COUNT}))"
+        rf"{_WEEK_JOIN}\d{{1,2}}\b{_WEEK_YEAR_SUFFIX}",
         _p_week_span,
     ),
     Rule(

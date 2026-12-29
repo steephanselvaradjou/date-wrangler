@@ -61,7 +61,9 @@ def _link_kinds(raws: list[_Raw], text: str) -> list[str | None]:
         # a slash or a list, so the longer patterns need not be tried.
         strong = _STRONG_LINK.match(gap) is not None
         weak = not strong and _WEAK_LINK.match(gap) is not None
-        if a.rule == b.rule == "split_year" and gap.strip() in ("-", "/"):
+        if strong and _is_a_bullet(text, a, b):
+            links.append(None)
+        elif a.rule == b.rule == "split_year" and gap.strip() in ("-", "/"):
             links.append("range")  # "2024-25" on a calendar basis: 2024 to 2025
         elif strong or weak:
             lead = _lead(text, a.start)
@@ -87,6 +89,50 @@ def _link_kinds(raws: list[_Raw], text: str) -> list[str | None]:
         else:
             links.append(None)
     return _settle_led_links(links)
+
+
+#: A dash that opens a line, "March 2027" and then "- week 1: design".
+_DASH_OPENS_A_LINE = re.compile(r"\s*\n\s*[-\u2013\u2014][ \t]+")
+_A_BLANK_LINE = re.compile(r"\n[ \t]*\n")
+_OPENS_WITH_A_BULLET = re.compile(r"[ \t]*[-*\u2022\u2013\u2014][ \t]")
+_MORE_ON_THE_LINE = re.compile(r"[ \t]*[.,;:)]?[ \t]*[^\s.,;:)]")
+_A_NOTE_ON_IT = re.compile(r"[ \t]*(?::|[-\u2013\u2014][ \t])")
+
+
+def _is_a_week(spec: Spec) -> bool:
+    """A week of a year, or of a month."""
+    in_a_period = spec.sub_period is not None and spec.sub_period[2] is Grain.WEEK
+    return in_a_period or spec.kind in (Kind.ISO_WEEK, Kind.NUMBERED_WEEK)
+
+
+def _is_a_bullet(text: str, a: _Raw, b: _Raw) -> bool:
+    """Whether the dash between two dates opens an item of a list, rather than joining them.
+
+    A span may be broken before its dash -- "1 March 2027\\n- 5 March 2027 only" is one --
+    so something must show a list: a blank line, a note on the date, "- 5 March: party",
+    another bullet on the line before or after, or a day or a week under a whole month.
+    REGRESSION: "March 2027\\n- week 1: design" ran from
+    March 2027 to January 2028.
+    """
+    gap = text[a.end : b.start]
+    if "\n" not in gap or not _DASH_OPENS_A_LINE.fullmatch(gap):
+        return False
+    if _FROM_PREFIX.search(text[max(0, a.start - 12) : a.start]) is not None:
+        return False
+    line = text.rfind("\n", 0, a.start) + 1
+    after = text.find("\n", b.end)
+    return (
+        _A_BLANK_LINE.search(gap) is not None
+        or _A_NOTE_ON_IT.match(text, b.end) is not None
+        or (_is_a_week(b.spec) and not _is_a_week(a.spec))
+        or (
+            a.spec.kind in _DAYLESS
+            and b.spec.kind not in _DAYLESS
+            and _MORE_ON_THE_LINE.match(text, b.end) is not None
+        )
+        or _OPENS_WITH_A_BULLET.match(text, line) is not None
+        or (after >= 0 and _OPENS_WITH_A_BULLET.match(text, after + 1) is not None)
+    )
 
 
 #: A bare "to" between two periods, which after "compare" may be the comparison itself.

@@ -44,6 +44,7 @@ from ._rules_counted import (
     _nth_index,
     _nth_target,
     _p_edge_day,
+    _p_nth_weekday,
     _p_nth_weekend,
     _weeks_in,
 )
@@ -235,7 +236,9 @@ def _p_sub_period(text: str, cfg: WranglerConfig) -> Spec | None:
 _PART = (
     rf"(?:(?:first|1st|last|final)\s+(?:{_NUM}\s+{_SUB_UNIT}|day|week|wk|weekend|wknd|fortnight"
     r"|month|mth)"
-    r"|(?:last|final)\s+(?:quarter|qtr))"
+    r"|(?:last|final)\s+(?:quarter|qtr)"
+    rf"|(?:first|1st|last|final)\s+{_EDGE_BIZ}day"
+    rf"|(?:first|1st|second|2nd|third|3rd|fourth|4th|last|final)\s+(?:{_WEEKDAY_ALT}))"
 )
 _FIRST_FEW = rf"(?:first|1st)\s+{_NUM}\s+(?:months|mths|quarters|qtrs)"
 #: Not one word with what follows, nor another period with it: "last year's last week-end",
@@ -265,6 +268,10 @@ _YEAR_THEN_PART = (
     rf"|{_A_YEAR_COMES_NEXT}{_LIKELY_YEAR}20\d{{2}}[ \t]+{_FIRST_FEW}"
     rf"(?:{_COUNTS_NOTHING}|(?=\s+are\b)))"
 )
+#: "my first 3 months this year" are not January to March, nor "the baby's".
+_NOBODYS = r"(?<!'s )" + "".join(
+    rf"(?<!\b{word} )" for word in ("my", "your", "his", "her", "its", "our", "their")
+)
 #: A part with the period it is in named first, "last year's first 3 quarters", "FY25 first 3
 #: months"; or a year straight after it, "first 3 quarters 2025". Not "May's first day" or
 #: "April's last week", where that may be somebody, unless with a year; nor months of a month.
@@ -272,11 +279,12 @@ _YEAR_THEN_PART = (
 #:
 #: Nearly every word can open one, so it looks first for the word each of them has.
 _PART_OF_NAMED = (
-    r"\b(?=[^\n]{0,60}?(?:\bfirst\b|\b1st\b|'s[ \t]+(?:last|final)\b))"
+    r"\b(?=[^\n]{0,60}?(?:\bfirst\b|\b1st\b"
+    r"|'s[ \t]+(?:last|final|second|2nd|third|3rd|fourth|4th)\b))"
     rf"(?:(?!{_MONTH}'s\s+\w+\s+(?:{_NUM}\s+)?(?:month|mth|quarter|qtr)"
     rf"|(?:may|april|june|jan|august)'s\s){_NTH_TARGET}'s[ \t]+{_PART}{_A_WHOLE_PART}"
     rf"|(?<!\bthe )(?:{_YEAR_ALONE_BEFORE}{_YEAR_THEN_PART}|{_YEAR_THEN_PART}{_ENDS_THERE})"
-    rf"|(?:the\s+)?{_FIRST_FEW}[ \t]+"
+    rf"|{_NOBODYS}(?:the\s+)?{_FIRST_FEW}[ \t]+"
     rf"(?:{_MARKED_YEAR}|{_SPLIT_YEAR}|{_LIKELY_YEAR}{_YEAR_NOT_A_COUNT}|{_REL_YEAR})\b)"
 )
 
@@ -293,6 +301,8 @@ def _p_part_of_named(text: str, cfg: WranglerConfig) -> Spec | None:
             return None
         part, named = m.groups()
     whole = f"{part} of {named}"
+    if part.lower().split()[-1] in WEEKDAYS:
+        return _p_nth_weekday(whole, cfg)
     if part.lower().endswith("day"):
         return _p_edge_day(whole, cfg)
     if part.lower().endswith(("weekend", "wknd")):

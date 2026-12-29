@@ -533,6 +533,23 @@ def _so_far(
     return replace(to_date, end=end), replace(month, end=end)
 
 
+#: How many days on a week of the next year may end a span after a dash.
+_FARTHEST_WEEK = 183
+_WEEKS = (Kind.ISO_WEEK, Kind.NUMBERED_WEEK)
+
+
+def _is_a_far_week(a: Spec, b: Spec, gap: str, days: int) -> bool:
+    """Whether the dash in "1 March 2027 - week 1 kickoff" only sets the words apart: not in
+    "November 2027 - week 3", "week 30 - week 4" or "1 March 2027 to week 1". REGRESSION:
+    the first ran to January 2028."""
+    return (
+        b.kind in _WEEKS
+        and a.kind not in _WEEKS
+        and days > _FARTHEST_WEEK
+        and gap.strip() in ("-", "\u2013", "\u2014")
+    )
+
+
 def _no_such_end(a: Spec, b: Spec) -> bool:
     """Whether ``b`` may not move a year to make a span: "last MTD to March", asked in June,
     is not last month to a March to come. "last QTD to May" runs forward as it stands."""
@@ -649,6 +666,8 @@ def _merge(
             except UnresolvableSpec:
                 retried = None
             if retried is not None and retried.end is not None and retried.end > near:
+                if _is_a_far_week(sa, sb, body[a.end : b.start], (retried.end - near).days):
+                    return None  # two dates, and nothing wrong with either
                 rb = retried
         elif begun is None and not names_another_year(a.spec) and not _no_such_end(sa, sb):
             retried = _a_year_back(sa, day, cfg)
