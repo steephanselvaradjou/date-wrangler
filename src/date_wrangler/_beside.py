@@ -56,6 +56,8 @@ _ENDS_THE_LINE = re.compile(r"[ \t]*(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*
 _ITEM = re.compile(
     r"[ \t]*(?:(?:[-*+\u2022\u2013\u2014]|\d{1,2}[.)])[ \t]+|(?=(?:week|wk)s?\b))", re.IGNORECASE
 )
+#: A week that opens a sentence, not an item: "Week 2 saw growth", not "Week 2: build".
+_A_SENTENCE = re.compile(r"[ \t]*(?:week|wk)s?\s*\d{1,2}[ \t]+\w", re.IGNORECASE)
 _SAYS_WEEK = re.compile(r"(?:week|wk)s?\s*\d|\d", re.IGNORECASE)
 
 
@@ -75,11 +77,17 @@ def _weeks_under_a_month(raws: list[_Raw], text: str) -> list[_Raw]:
         if i and "\n" not in text[raws[i - 1].end : heading.start]:
             continue  # "January to March 2027"
         below: list[int] = []
+        read = text.find("\n", heading.end) + 1
         for at in range(i + 1, len(raws)):
             raw = raws[at]
             line = text.rfind("\n", 0, raw.start) + 1
-            if _is_a_heading(raw, text) or _ITEM.match(text, line) is None:
+            if (
+                _is_a_heading(raw, text)
+                or _ITEM.match(text, line) is None
+                or _the_list_ends(text, read, line)
+            ):
                 break
+            read = max(read, line)
             if raw.rule in _WEEK_RULES and _SAYS_WEEK.match(text, raw.start):
                 below.append(at)
             elif (
@@ -101,6 +109,24 @@ def _weeks_under_a_month(raws: list[_Raw], text: str) -> list[_Raw]:
                 spec = heading.spec.with_(sub_period=(raw.spec.index, 1, Grain.WEEK))
                 out[at] = _Raw("month_then_weeks", spec, raw.start, raw.end)
     return out
+
+
+def _the_list_ends(text: str, start: int, line: int) -> bool:
+    """Whether the list below a month ends between ``start`` and the item at ``line``, both
+    the start of a line: at a paragraph of its own, "Hello team," after a blank line, or
+    where the item itself is one, "Week 2 saw growth"."""
+    blank = False
+    pos = start
+    while pos < line:
+        end = text.find("\n", pos)
+        if text[pos:end].isspace() or pos == end:
+            blank = True
+        elif blank and _ITEM.match(text, pos) is None:
+            return True
+        else:
+            blank = False
+        pos = end + 1
+    return blank and _A_SENTENCE.match(text, line) is not None
 
 
 #: "week 1", and each end of "week 1-2".
@@ -148,6 +174,12 @@ def _weeks_beside_months(raws: list[_Raw], text: str, cfg: WranglerConfig) -> li
                 month = None
                 out.extend(_month_and_weeks(raw.start, raws[done - 1].end, text, cfg))
                 continue
+            if out and raw.spec.year is None and _is_a_year(out[-1].spec) and _BLANKS.match(gap):
+                # "2027 March: week 1", whose year is joined to it only later.
+                year = out.pop()
+                basis = raw.spec.basis if raw.spec.basis is not None else year.spec.basis
+                spec = raw.spec.with_(year=year.spec.year, basis=basis)
+                raw = _Raw(raw.rule, spec, year.start, raw.end)
             if i + 1 < len(raws) and raw.spec.year is None:
                 dated = _with_the_year_after(raw, raws[i + 1], text)
                 if dated is not None:
@@ -280,6 +312,9 @@ _WORD = re.compile(r"[a-z]+", re.IGNORECASE)
 _A_FIRST_NAME = re.compile(r"\b(?!(?:Both|Only|The|All|Either|And|Or)\b)[A-Z][a-z]+[ \t]+$")
 
 
+_THEN_A_DAY = re.compile(r"\.?[ \t]+\d{1,2}(?:st|nd|rd|th)?(?!\w)", re.IGNORECASE)
+
+
 def _is_the_month_before(first: Spec, second: Spec) -> bool:
     return (
         second.kind is Kind.ABS_MONTH
@@ -324,6 +359,8 @@ def _months_with_a_year_beside(
                     or _A_FIRST_NAME.search(text[max(0, raw.start - 24) : raw.start])
                 )
             )
+            # "- May 5: lunch" below "March 2027" is a day, though not one that is read.
+            or _THEN_A_DAY.match(text, raw.end)
             or (not text[raw.start].isupper() and word in _ALSO_WORDS)
             or _looks_like_a_person(text, raw.start, raw.end)
         ):

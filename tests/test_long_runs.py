@@ -131,7 +131,7 @@ def test_parsing_a_long_run_of_blanks_takes_linear_time(head, tail, blank):
     "item", ["1, 2, ", "1 and ", "Q1, 2, ", "over ", "2 days before the x ", "over 3 days ago ",
              "weeks 10, ",
              "March 2027 (week 1, ", "week 2 vs ", "week 2, March 2027 ",
-             "March 2027\n- week 1: a\n", "- March 2027\n"]
+             "March 2027\n- week 1: a\n", "- March 2027\n", "March 2027\n\nweek 1: a\n"]
 )
 @pytest.mark.parametrize("tail", ["March 2024", "33 units"])
 def test_a_long_list_takes_linear_time(item, tail):

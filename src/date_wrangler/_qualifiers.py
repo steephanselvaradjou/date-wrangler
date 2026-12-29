@@ -357,16 +357,20 @@ def unread_beside(
     """
     bounded = _IS_BOUNDED.match(match) is not None
     found = _SOME_DAYS_BEFORE.search(lead) or _COUNT_BEFORE.search(before)
-    if found is None and _OPENS_WITH_A_YEAR.match(match):
-        found = _SOME_QUARTERS_BEFORE.search(before)
-    if found is None and _ENDS_WITH_A_YEAR.search(match):
-        found = _SOME_QUARTERS_AFTER.match(after)
-    if found is None and _IS_A_COUNT.match(match):
+    # What stands beside the match is looked at first where it settles it: most often there
+    # is nothing, and looking there is quicker than reading the match.
+    if found is None:
+        quarters = _SOME_QUARTERS_BEFORE.search(before)
+        found = quarters if quarters is not None and _OPENS_WITH_A_YEAR.match(match) else None
+    if found is None:
+        quarters = _SOME_QUARTERS_AFTER.match(after)
+        found = quarters if quarters is not None and _ENDS_WITH_A_YEAR.search(match) else None
+    if found is None and before and _IS_A_COUNT.match(match):
         found = _LIMIT_BEFORE.search(before) or _FIRST_OF_TWO.search(before)
         if found is None:
             stretch = _A_STRETCH_BEFORE if _A_STRETCH.match(match) else _WITHIN_BEFORE
             found = stretch.search(before)
-    if found is None and _IS_A_LIMIT.match(match):
+    if found is None and before and _IS_A_LIMIT.match(match):
         found = _NOT_BEFORE.search(before)
     if found is None and not bounded:
         found = _LEFT_OUT_BEFORE.search(lead)
@@ -385,9 +389,10 @@ def unread_beside(
         found = _THEN_A_DATE.match(after)
     if found is None and _A_WINDOW.match(match):
         found = (_WINDOW_FROM_A_DATE if then_a_date else _WINDOW_FROM).match(after)
-    if found is None and _LAST_ONE.match(match):
-        found = _BUT_ONE_AFTER.match(after)
-    if found is None and _ENDS_BUT_ONE.search(match):
+    if found is None:
+        but_one = _BUT_ONE_AFTER.match(after)
+        found = but_one if but_one is not None and _LAST_ONE.match(match) else None
+    if found is None and before and _ENDS_BUT_ONE.search(match):
         found = _ALL_OF_THEM.search(before)
     return None if found is None else found.group(0).strip(" ,(")
 

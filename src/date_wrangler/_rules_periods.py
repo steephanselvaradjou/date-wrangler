@@ -665,7 +665,8 @@ _NTH_TARGET = (
     rf"|{_NAMED_BASIS_UNIT}"
     # A single unit needs no article: "last day of month". REGRESSION: it fell through to
     # "last day" -- yesterday. Plurals still do: "the first Monday in months" is not a date.
-    r"|(?:month|mth|quarter|qtr|year|yr|week|wk)(?![a-z]))"
+    # Nor one that is numbered: "the first weekend of week 32" is not this week's.
+    r"|(?:month|mth|quarter|qtr|year|yr|week|wk)(?![a-z]|\s+\d))"
 )
 #: Not the head of a period named by where it ends: in "week 3 of the half year ending June
 #: 2024" the period is not "the half", nor in "week 12 of FY ending March 2025" "FY".

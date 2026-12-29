@@ -81,6 +81,20 @@ _MAY_HOLD = re.compile(
     rf"(?:(?<![a-z])|(?<=\d(?:st|nd|rd|th)))(?:{_MONTH_ALT})(?:(?![a-z])|(?=[fc]y(?![a-z])))",
     re.IGNORECASE,
 )
+#: How each month's name begins, in full or short.
+_STEMS = tuple(sorted({name[:3] for name in MONTHS}))
+
+
+def _names_a_month(text: str) -> bool:
+    if text.isascii():
+        # Looking for twelve short strings is ten times as fast as the pattern.
+        low = text.lower()
+        for stem in _STEMS:
+            if stem in low:
+                break
+        else:
+            return False
+    return _MAY_HOLD.search(text) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -940,7 +954,7 @@ class Reader:
 
     def __init__(self, text: str, cfg: WranglerConfig) -> None:
         # A text that names no month has nothing here to read.
-        self.p = _Pieces(tokenize(text) if _MAY_HOLD.search(text) is not None else [])
+        self.p = _Pieces(tokenize(text) if _names_a_month(text) else [])
         self.cfg = cfg
         self.starts = [t.start for t in self.p.toks]
         self._opens: dict[int, Found | None] = {}

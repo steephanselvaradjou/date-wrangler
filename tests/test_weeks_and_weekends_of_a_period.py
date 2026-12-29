@@ -457,3 +457,44 @@ def test_a_span_broken_before_its_dash_with_more_words_after():
 def test_two_dates_a_dash_sets_apart_are_not_reported():
     matches, notes = diagnose("1 March 2027 - week 1 kickoff", today=TODAY)
     assert len(matches) == 2 and notes == []
+
+
+@pytest.mark.parametrize("text, first", [
+    ("Offsite March 2027\n- May 5: team lunch", ("2027-03-01", "2027-04-01")),
+    ("Release 1 March 2027\n- March 5: kickoff", ("2027-03-01", "2027-03-02")),
+    ("March 2027\r\n- April 5th: kickoff", ("2027-03-01", "2027-04-01")),
+    ("March 2027 to April 5: a", ("2027-03-01", "2027-04-01")),
+])  # fmt: skip
+def test_a_month_with_a_day_after_it_is_not_the_whole_month(text: str, first: tuple[str, str]):
+    """REGRESSION: "- May 5: lunch" below "March 2027" made it March to May 2027."""
+    assert _dates(text) == [first]
+    strict = parse(text, today=TODAY, config=WranglerConfig(strictness="strict"))
+    assert len(strict) == 1
+
+
+def test_the_year_may_come_before_the_month_of_the_weeks():
+    text = "2027 March: week 1 - design, week 2 - build"
+    assert _dates(text) == [("2027-03-01", "2027-03-08"), ("2027-03-08", "2027-03-15")]
+
+
+def test_a_month_reaches_only_the_list_below_it():
+    this_year = _dates("week 1")[0]
+    for text in (
+        "Invoice date: March 2019\n\nHello team,\nsee the notes.\n\nAgenda\n- week 1: intro",
+        "Report due March 2027\n\nWeek 1 saw growth.",
+    ):
+        assert _dates(text)[1] == this_year, text
+    for text in (
+        "March 2027\n\nWeek 1: a\n\nWeek 2: b",
+        "March 2027\n- kick off\n  with all\n- week 1: a\n\n- week 2: b",
+        "March 2027\nweek 1 kickoff\nweek 2 build",
+    ):
+        assert [d[0] for d in _dates(text)[1:]] == ["2027-03-01", "2027-03-08"], text
+
+
+def test_a_numbered_unit_is_not_the_one_in_progress():
+    """REGRESSION: "the first Monday of month 3" was the first Monday of this month."""
+    assert parse("first Monday of month 3", today=TODAY) == []
+    (weekend, week) = parse("the first weekend of week 32 2027", today=TODAY)
+    assert weekend.confidence == 0.5 and str(week.start) == "2027-08-09"
+    assert _dates("last day of month") == [("2026-12-31", "2027-01-01")]
