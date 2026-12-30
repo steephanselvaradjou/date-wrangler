@@ -276,7 +276,9 @@ class _Pieces:
 
         Nor a day with its month after it, which begins the next date: REGRESSION -- "15
         March-20 of April 2024" was 15 March 2020. But after a comma, a year where the next
-        date follows, as no count is: "15 Mar, 24 - 20 Apr, 24"."""
+        date follows, as no count is: "15 Mar, 24 - 20 Apr, 24". Unless it is a day that runs
+        on to a later one: REGRESSION -- "1-5 December, 24-26 December" was one span, of
+        2024."""
         t = self.at(j)
         if t is None:
             return None
@@ -286,7 +288,7 @@ class _Pieces:
             t = self.at(k)
             if t is None or not t.tight:
                 return None
-        elif t.text == "," and self.next_date_joined(j + 2):
+        elif t.text == "," and self.next_date_joined(j + 2) and not self.runs_to_a_day(j + 1):
             k += 1
             t = self.at(k)
             if t is None:
@@ -412,6 +414,23 @@ class _Pieces:
             return False
         j = i + 1 + (1 if self.is_(i + 1, "the") else 0)
         return self.day_of_a_month(j)
+
+    def runs_to_a_day(self, i: int) -> bool:
+        """Two digits at token ``i``, joined to another date, that are a day before that one's:
+        the 24 of "24-26 December" and "24 and 25 December". Not where that date has its year
+        in two digits as well, "24 to 28 April, 24"."""
+        j = i + 2 + (1 if self.is_(i + 2, "the") else 0)
+        first, second = _two_digits(self.toks[i]), self.day(j)
+        if first is None or second is None or not first < second:
+            return False
+        k = j + 1
+        if self.is_(k, "-", "/", ".", tight=True) or self.is_(k, "of"):
+            k += 1
+        k += 1  # past the month
+        if self.is_(k, ","):
+            k += 1
+        year = self.at(k)
+        return year is None or _two_digits(year) is None or not self.ends_clause(k + 1)
 
     def day_of_a_month(self, i: int) -> bool:
         """A day at token ``i`` with its month straight after it -- "20 April", "20-Apr",
@@ -741,8 +760,12 @@ def _days_list(p: _Pieces, i: int, cfg: WranglerConfig) -> _Read | None:
     A bare first number may be a count -- "the top 3 and 15 March" -- where a suffix settles
     it. REGRESSION: a pattern of its own read the year, and "15, 16 and 20 March-2024" made
     the 20th run to the end of 2024."""
+    if p.day(i) is None:
+        return None
     # Not a number after a month and a comma, which is a count: "on 15 Mar, 24 and 25 more".
-    if p.day(i) is None or p.is_(i - 1, ",") and p.month(i - 2) is not None:
+    # Unless it runs on to a day with its month: "5 December, 24 and 25 December".
+    after_a_month = p.is_(i - 1, ",") and p.month(i - 2) is not None
+    if after_a_month and not (p.day_of_a_month(i + 2) and p.runs_to_a_day(i)):
         return None
     last = _last_listed(p, i)
     if last == i:

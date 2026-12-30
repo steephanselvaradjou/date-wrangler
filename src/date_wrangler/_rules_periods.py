@@ -494,7 +494,10 @@ _NEXT_DAY = (
 )
 _MONTH_JOINED_YEAR = (
     rf"\.?(?:[-/.]?(?:\d{{4}}|\d{{2}}(?![-/.\s]*(?:of\s+)?{_MONTH}\b))(?!\d)"
-    rf"|\s+\d{{2}}(?=\s*(?:[,.;:!?)]|$)|{_NEXT_DAY})|\s*,\s*\d{{2}}(?={_NEXT_DAY}))"
+    rf"|\s+\d{{2}}(?=\s*(?:[,.;:!?)]|$)|{_NEXT_DAY})"
+    # After a comma, only where the next date has its year so too: in "15 of March, 20-22 of
+    # April" the 20 is a day.
+    rf"|\s*,\s*\d{{2}}(?={_NEXT_DAY}\s*,?\s*\d{{2}}(?!\w)))"
 )
 #: The fiscal or calendar year with nothing to say which -- "the fiscal year", "the
 #: financial quarter", "the FY" -- as a period something is taken from: the one in

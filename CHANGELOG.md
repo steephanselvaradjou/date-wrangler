@@ -70,6 +70,14 @@ The full notes for each release, with examples, are on the
   starts in 2026. **Changes answers:** all of them were of the one year written. `December vs
   January 2027`, `January and December 2027`, `Q4 and Q1 this year` and `In 2027, December and
   January` read as before.
+- `1-5 December, 24-26 December` is two runs of days. **Changes answers:** the 24 was taken
+  for the year, and it was 1 to 26 December 2024, at full confidence. After a comma two digits
+  that count up to the day after them are a day, unless that date has its year so too: `15 Mar,
+  24 - 28 Apr, 24` reads as before.
+- In a list with several years each date takes the next one written: `Nov and Dec 2026 and Jan
+  2027` starts in 2026, and `Q1 and Q2 2025, Q1 and Q2 2026` is four quarters. With the years
+  first, `2024 Q1, Q2, 2025 Q1, Q2`, it is the one before. **Changes answers:** each took the
+  last year of the list.
 - A list of thousands of weeks takes time in proportion to its length, not its square.
 - A long run of blanks between `Friday` and what follows takes time in proportion to its length.
 - `3 quarters` is how many, as `3 months` is, and is refused with that reason. **Changes

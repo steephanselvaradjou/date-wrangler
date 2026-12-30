@@ -274,11 +274,11 @@ def _propagate_year(raws: list[_Raw], links: list[str | None], text: str) -> Non
     own = _spans_with_a_year(raws, links)
     for lo, hi in _runs(links, lambda k: k is not None and k != "compare"):
         if any(k in ("and", "list") for k in links[lo:hi]):
-            _share_year(raws[lo : hi + 1], links[lo:hi], own)
+            _share_year(raws[lo : hi + 1], links[lo:hi], own, text)
     for lo, hi in _runs(links, lambda k: k is not None):
         if "compare" in links[lo:hi]:
             alike = _alike_but_for_the_year(raws, links, lo, hi)
-            _share_year(raws[lo : hi + 1], links[lo:hi], own | alike)
+            _share_year(raws[lo : hi + 1], links[lo:hi], own | alike, text)
     _over_the_turn_of_the_year(raws, links, text, written)
 
 
@@ -578,9 +578,17 @@ def _runs(
         i = j
 
 
-def _share_year(members: list[_Raw], links: list[str | None], own: set[int]) -> None:
-    """Give the last year stated among ``members``, and its basis, to those with none --
-    but not to a span's start whose span states a year of its own (``own``).
+#: A period with its year first: "2024 Q1", "FY24 June".
+_YEAR_FIRST = re.compile(r"(?:(?:19|20)\d{2}|[fc]\.?y\.?\s*'?\d{2,4})\b(?![-/.]\d)", re.IGNORECASE)
+
+
+def _share_year(
+    members: list[_Raw], links: list[str | None], own: set[int], text: str
+) -> None:
+    """Give each of ``members`` with no year the next one stated after it, or else the last
+    before it, and its basis -- but not a span's start whose span states a year of its own
+    (``own``). REGRESSION: each took the last stated of all, and "Nov and Dec 2026 and Jan
+    2027" had a November of 2027.
 
     A span with none takes it at its end only, as if written there: the range step then
     gives it to the start, and moves the start back a year if the span would run
@@ -591,14 +599,26 @@ def _share_year(members: list[_Raw], links: list[str | None], own: set[int]) -> 
     stated = [r.spec for r in members if r.spec.year is not None]
     if not stated:
         return
-    year, basis = stated[-1].year, stated[-1].basis
-    for i, r in enumerate(members):
+    # Where years are written first, "2024 Q1, Q2, 2025 Q1, Q2", the one before is its own.
+    led: list[Spec | None] = []
+    for r in members:
+        if r.spec.year is None:
+            led.append(led[-1] if led else None)
+        else:
+            led.append(r.spec if _YEAR_FIRST.match(text, r.start) else None)
+    source, first = stated[-1], False
+    for i in range(len(members) - 1, -1, -1):
+        r = members[i]
+        if r.spec.year is not None:
+            source, first = r.spec, led[i] is not None
+            continue
         if i < len(links) and links[i] == "range":
             continue
         if not names_a_year(r.spec) and not r.spec.is_relative and id(r) not in own:
-            r.spec = r.spec.with_(year=year)
-            if r.spec.basis is None and basis is not None:
-                r.spec = r.spec.with_(basis=basis)
+            given = led[i] if first and led[i] is not None else source
+            assert given is not None
+            basis = r.spec.basis if r.spec.basis is not None else given.basis
+            r.spec = r.spec.with_(year=given.year, basis=basis)
 
 
 def _unify(a: Spec, b: Spec, *, year_first: bool = False) -> tuple[Spec, Spec]:
