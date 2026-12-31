@@ -85,4 +85,5 @@ def main():
     print(len(rows), "texts;", len(failed), "failed", failed[:3])
 
 
-main()
+if __name__ == "__main__":
+    main()

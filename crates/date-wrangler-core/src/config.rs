@@ -2,10 +2,12 @@
 //! `03/04/2024` is read, which days are a weekend.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use crate::date::{Date, DEFAULT_WEEKEND};
 use crate::error::{Error, Result};
 use crate::types::{Anchor, Basis};
+use crate::vocab::MONTH_DISPLAY;
 
 /// How to read a date of numbers alone, such as `03/04/2024`: 3 April to most of the world and
 /// 4 March in the US. What can only be read one way -- ISO, or a part above 12 -- is read so.
@@ -81,6 +83,29 @@ impl FiscalCalendar {
         Ok(FiscalCalendar { start_month, label_by })
     }
 
+    /// April to March, named by its end, as in the UK.
+    pub fn india() -> FiscalCalendar {
+        FiscalCalendar::default()
+    }
+
+    pub fn uk() -> FiscalCalendar {
+        FiscalCalendar::default()
+    }
+
+    /// July to June.
+    pub fn australia() -> FiscalCalendar {
+        FiscalCalendar { start_month: 7, ..FiscalCalendar::default() }
+    }
+
+    /// October to September.
+    pub fn us_federal() -> FiscalCalendar {
+        FiscalCalendar { start_month: 10, ..FiscalCalendar::default() }
+    }
+
+    pub fn calendar() -> FiscalCalendar {
+        FiscalCalendar { start_month: 1, ..FiscalCalendar::default() }
+    }
+
     pub fn start_month(&self) -> i64 {
         self.start_month
     }
@@ -100,6 +125,17 @@ impl FiscalCalendar {
         } else {
             self.start_month - 1
         }
+    }
+}
+
+impl fmt::Display for FiscalCalendar {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let month = &MONTH_DISPLAY[self.start_month as usize - 1][..3];
+        let label = match self.label_by {
+            YearLabel::EndYear => "end_year",
+            YearLabel::StartYear => "start_year",
+        };
+        write!(f, "FY starts {month}, labelled by {label}")
     }
 }
 

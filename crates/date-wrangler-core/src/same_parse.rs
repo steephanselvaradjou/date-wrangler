@@ -10,7 +10,7 @@ use crate::same_readers::config;
 use crate::types::{Anchor, Basis, DateRange, Grain, Mod};
 use crate::wrangler::{diagnose, parse};
 
-fn whole_config(c: &Value) -> Config {
+pub fn whole_config(c: &Value) -> Config {
     let days = |key: &str| c[key].as_array().map(|days| days.iter().filter_map(Value::as_i64));
     let holidays = c["holidays"].as_array().into_iter().flatten();
     Config {

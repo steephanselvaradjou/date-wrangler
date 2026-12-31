@@ -4,13 +4,19 @@
 
 #[macro_use]
 mod text;
+#[macro_use]
+mod types;
 mod beside;
 mod calendars;
 mod config;
 mod connectors;
 mod date;
+mod describe;
 mod error;
 mod fold;
+mod format;
+#[cfg(feature = "tool")]
+mod json;
 mod linking;
 mod merging;
 mod modifiers;
@@ -26,12 +32,16 @@ mod rules;
 mod scanning;
 mod slices;
 mod spec;
+mod sql;
+mod strftime;
+mod substitute;
 mod tokens;
 mod tree;
-mod types;
 mod vocab;
 mod wrangler;
 
+#[cfg(all(test, feature = "tool"))]
+mod same_outputs;
 #[cfg(test)]
 mod same_parse;
 #[cfg(test)]

@@ -244,6 +244,15 @@ impl DateRange {
         self.bounds().map(|(start, end)| count_business_days(start, end, weekend, holidays))
     }
 
+    /// Every day in it. An error if either end is open.
+    pub fn iter_days(&self) -> Result<impl Iterator<Item = Date>> {
+        let Some((start, end)) = self.bounds() else {
+            return Err(Error::value("cannot iterate an unbounded DateRange; clamp() it first"));
+        };
+        let days = std::iter::successors(Some(start), |day| day.plus_days(1));
+        Ok(days.take_while(move |day| *day < end))
+    }
+
     pub fn contains(&self, day: Date) -> bool {
         self.start.is_none_or(|s| day >= s) && self.end.is_none_or(|e| day < e)
     }
