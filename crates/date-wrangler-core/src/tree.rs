@@ -19,8 +19,9 @@ pub enum For {
     Texts(Words),
     /// A hint, which matches wherever the pattern does, and more often: it has no word boundaries
     /// and does not look around. What is looked for at the very end can stay, as a part of the
-    /// match, and so can what is at the start if that may be anywhere (`true`).
-    Hint(bool),
+    /// match, and so can what is at the start if that may be `anywhere`. One for texts of ASCII
+    /// alone (`plain`) is much smaller.
+    Hint { anywhere: bool, plain: bool },
 }
 
 /// The pattern as a tree. None if it has something that this does not know.
@@ -114,6 +115,7 @@ const RARE_SPACES: &[(char, char)] = &[
 /// All of them, as several lists. Each list is in order.
 fn beyond_ascii(words: Words) -> &'static [&'static [(char, char)]] {
     match words {
+        Words::Plain => &[],
         Words::Ascii => &[ASCII_HAS],
         Words::Latin => &[LATIN_HAS],
         _ => &[LATIN_HAS, OTHER_LETTERS, RARE_SPACES],
@@ -144,7 +146,16 @@ impl Reader<'_> {
     }
 
     fn is_hint(&self) -> bool {
-        matches!(self.reads, For::Hint(_))
+        matches!(self.reads, For::Hint { .. })
+    }
+
+    /// Whether a character beyond ASCII may be a letter or a digit, or not.
+    fn is_unsure(&self) -> bool {
+        matches!(self.reads, For::Hint { plain: false, .. })
+    }
+
+    fn is_plain(&self) -> bool {
+        matches!(self.reads, For::Texts(Words::Plain) | For::Hint { plain: true, .. })
     }
 
     /// One of several, up to the end of the group.
@@ -154,12 +165,33 @@ impl Reader<'_> {
         while !self.rest.is_empty() && !self.rest.starts_with(')') {
             if self.skip("|") {
                 ways.push(Hir::concat(std::mem::take(&mut parts)));
+            } else if let Some(letters) = self.letters() {
+                parts.push(Hir::literal(letters.as_bytes().to_vec()));
             } else if let Some(part) = self.part(depth, parts.is_empty())? {
                 parts.push(self.repeated(part)?);
             }
         }
         ways.push(Hir::concat(parts));
         Some(Hir::alternation(ways))
+    }
+
+    /// The letters up to the next sign that means something. A last one that is repeated is not of
+    /// them. None if there are not two, or if each may be a capital too.
+    fn letters(&mut self) -> Option<&str> {
+        if self.ignores {
+            return None;
+        }
+        let signs = ['\\', '[', ']', '(', ')', '.', '^', '$', '|', '*', '+', '?', '{', '}'];
+        let mut end = self.rest.find(signs).unwrap_or(self.rest.len());
+        if self.rest[end..].starts_with(['*', '+', '?', '{']) {
+            end = self.rest[..end].char_indices().next_back()?.0;
+        }
+        let (letters, rest) = self.rest.split_at(end);
+        if letters.len() < 2 {
+            return None;
+        }
+        self.rest = rest;
+        Some(letters)
     }
 
     /// The next part, unless it is one that matches no characters and can be left out.
@@ -183,12 +215,12 @@ impl Reader<'_> {
             '$' => Hir::look(Look::End),
             '\\' => match self.next()? {
                 'b' => match self.reads {
-                    For::Hint(_) => return Some(None),
-                    For::Texts(Words::Ascii) => Hir::look(Look::WordAscii),
+                    For::Hint { .. } => return Some(None),
+                    For::Texts(Words::Plain | Words::Ascii) => Hir::look(Look::WordAscii),
                     For::Texts(_) => Hir::look(Look::WordUnicode),
                 },
                 'Z' => Hir::look(Look::End),
-                's' if self.is_hint() => space_perhaps(),
+                's' if self.is_unsure() => space_perhaps(),
                 c @ ('w' | 'W' | 's' | 'S' | 'd') => {
                     let set = self.set(c)?;
                     self.any_of(set)
@@ -223,17 +255,18 @@ impl Reader<'_> {
         if self.skip("?") {
             let looks = ["=", "!", "<=", "<!"].into_iter().find(|l| self.skip(l));
             if let Some(looks) = looks {
-                let For::Hint(anywhere) = self.reads else { return None };
-                let start = self.rest;
-                let inside = self.either(depth)?;
-                let source = &start[..start.len() - self.rest.len()];
+                let For::Hint { anywhere, .. } = self.reads else { return None };
+                let (source, after) = self.rest.split_at(group_end(self.rest)?);
+                let last = after == ")" || after.starts_with(")|");
+                if depth == 0 && ((looks == "=" && last) || (looks == "<=" && first && anywhere)) {
+                    let inside = self.either(depth)?;
+                    self.close(ignored)?;
+                    return Some(Some(inside));
+                }
+                self.rest = after;
                 self.close(ignored)?;
-                let last = self.rest.is_empty() || self.rest.starts_with('|');
                 if depth > 0 {
                     return Some(None);
-                }
-                if (looks == "=" && last) || (looks == "<=" && first && anywhere) {
-                    return Some(Some(inside));
                 }
                 if looks == "<!" && first && anywhere && one_class(source) {
                     let mut reader = Reader {
@@ -336,7 +369,6 @@ impl Reader<'_> {
 
     /// `\w` and the like. What Python takes for each is in `pattern::written_out`.
     fn set(&self, c: char) -> Option<ClassUnicode> {
-        let hint = self.is_hint();
         let mut set = match c {
             'd' | 'D' => class(&[('0', '9')]),
             's' | 'S' => class(&[
@@ -374,7 +406,7 @@ impl Reader<'_> {
         if c.is_ascii_uppercase() {
             set.negate();
         }
-        if hint && matches!(c, 'w' | 'W' | 'd' | 'D') {
+        if self.is_unsure() && matches!(c, 'w' | 'W' | 'd' | 'D') {
             // It may be a letter or not: the hint does not tell.
             set.push(ClassUnicodeRange::new('\u{80}', LAST));
         }
@@ -398,7 +430,7 @@ impl Reader<'_> {
                 '\\' => match self.next()? {
                     c @ ('w' | 'W' | 's' | 'S' | 'd' | 'D') => {
                         let mut set = self.set(c)?;
-                        if not && self.is_hint() && matches!(c, 'w' | 'W' | 'd' | 'D') {
+                        if not && self.is_unsure() && matches!(c, 'w' | 'W' | 'd' | 'D') {
                             // What a hint does not know is in the class, also in this one.
                             set.intersect(&class(&[('\0', '\x7f')]));
                         }
@@ -455,6 +487,10 @@ impl Reader<'_> {
         if set.is_ascii() {
             return Hir::class(Class::Unicode(set));
         }
+        if self.is_plain() {
+            set.intersect(&class(&[('\0', '\x7f')]));
+            return Hir::class(Class::Unicode(set));
+        }
         let all = match self.reads {
             For::Texts(words) => beyond_ascii(words).iter().all(|list| {
                 let mut ranges = set.iter().peekable();
@@ -464,7 +500,7 @@ impl Reader<'_> {
                 })
             }),
             // Any class that has many.
-            For::Hint(_) => set.iter().any(|r| r.end() as u32 - r.start() as u32 > 1000),
+            For::Hint { .. } => set.iter().any(|r| r.end() as u32 - r.start() as u32 > 1000),
         };
         if !all {
             if let For::Texts(words) = self.reads {
@@ -503,6 +539,25 @@ fn space_perhaps() -> Hir {
     ])
 }
 
+/// Where the bracket is that ends the group whose inside `text` begins with.
+fn group_end(text: &str) -> Option<usize> {
+    let (mut open, mut in_class, mut escaped) = (0, false, false);
+    for (at, c) in text.bytes().enumerate() {
+        match c {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'[' => in_class = true,
+            b']' => in_class = false,
+            _ if in_class => {}
+            b'(' => open += 1,
+            b')' if open == 0 => return Some(at),
+            b')' => open -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Whether this is a class and nothing else, and says what is in it and not what is not.
 fn one_class(source: &str) -> bool {
     source.starts_with('[') && !source.starts_with("[^") && {
@@ -522,7 +577,7 @@ mod tests {
 
     #[test]
     fn the_lists_say_what_texts_have() {
-        for words in [Words::Ascii, Words::Latin, Words::Letters] {
+        for words in [Words::Plain, Words::Ascii, Words::Latin, Words::Letters] {
             let listed = class(&beyond_ascii(words).concat());
             for c in '\u{80}'..=LAST {
                 let has = listed.iter().any(|r| r.start() <= c && c <= r.end());

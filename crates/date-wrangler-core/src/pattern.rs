@@ -18,6 +18,7 @@ use regex_automata::util::{captures, pool::Pool, prefilter::Prefilter, syntax};
 use regex_automata::{meta, Anchored, Input, MatchKind};
 use regex_syntax::hir::Hir;
 
+use crate::needs::Needs;
 use crate::tree::{tree, whole, For};
 
 thread_local! {
@@ -59,8 +60,11 @@ pub enum How {
 
 /// Which characters a text has that are part of a word, not counting those of ASCII. A pattern
 /// that only has to know the Latin ones is a hundred times smaller, and much faster to set up.
-#[derive(Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub enum Words {
+    /// None, and nothing else that is not ASCII either.
+    Plain,
+    /// None, but there are dashes, quotation marks, spaces or other signs.
     Ascii,
     Latin,
     /// Letters of other scripts, which Python and Rust agree on, and rare spaces.
@@ -73,11 +77,13 @@ pub enum Words {
 }
 
 impl Words {
+    const KINDS: usize = Words::Dotted as usize + 1;
+
     fn of(text: &str) -> Words {
-        let mut words = Words::Ascii;
         if text.is_ascii() {
-            return words;
+            return Words::Plain;
         }
+        let mut words = Words::Ascii;
         if text.contains(['ı', 'İ', 'ſ', '\u{212a}']) {
             return Words::Dotted;
         }
@@ -132,7 +138,7 @@ impl Words {
     pub fn has(c: char) -> Option<bool> {
         match Words::one(c) {
             _ if c.is_whitespace() => Some(false),
-            Words::Ascii => Some(false),
+            Words::Plain | Words::Ascii => Some(false),
             Words::Latin | Words::Letters | Words::Dotted => Some(true),
             Words::Any => None,
         }
@@ -201,11 +207,13 @@ pub struct Pattern {
     make: fn() -> String,
     flags: &'static str,
     source: OnceLock<Source>,
+    needs: OnceLock<Option<Needs>>,
     /// One for each kind of `Words`, and then one each for a text that ends in a line break: `$`
     /// also matches before that one. And the same again for matches of the whole text.
-    engines: [OnceLock<Engine>; 20],
-    /// For a search, a match from one place, and one of the whole text.
-    hints: [OnceLock<Option<Quick>>; 3],
+    engines: [OnceLock<Engine>; 4 * Words::KINDS],
+    /// For a search, a match from one place, and one of the whole text, and the same for a text of
+    /// ASCII alone.
+    hints: [OnceLock<Option<Quick>>; 6],
 }
 
 struct Source {
@@ -271,9 +279,9 @@ impl<'t> Groups<'t> {
 
 impl Pattern {
     pub const fn new(make: fn() -> String, flags: &'static str) -> Pattern {
-        let engines = [const { OnceLock::new() }; 20];
-        let hints = [const { OnceLock::new() }; 3];
-        Pattern { make, flags, source: OnceLock::new(), engines, hints }
+        let engines = [const { OnceLock::new() }; 4 * Words::KINDS];
+        let hints = [const { OnceLock::new() }; 6];
+        Pattern { make, flags, source: OnceLock::new(), needs: OnceLock::new(), engines, hints }
     }
 
     fn source(&self) -> &Source {
@@ -294,29 +302,82 @@ impl Pattern {
         ((self.make)(), self.flags)
     }
 
+    /// Where its engine for such a text is.
+    fn engine_place(&self, hay: Hay, how: How) -> usize {
+        let ends = self.source().has_end && hay.text.ends_with('\n');
+        let kind = usize::from(ends) + if how == How::Whole { 2 } else { 0 };
+        hay.words as usize + kind * Words::KINDS
+    }
+
     fn engine(&self, hay: Hay, how: How) -> &Engine {
         let source = self.source();
         let ends = source.has_end && hay.text.ends_with('\n');
-        let whole = if how == How::Whole { 10 } else { 0 };
-        let place = hay.words as usize + if ends { 5 } else { 0 } + whole;
+        let place = self.engine_place(hay, how);
         self.engines[place].get_or_init(|| compile(source, how, hay.words, ends))
     }
 
     /// Whether a quick look says that there is no match.
     fn surely_not(&self, hay: Hay, at: usize, how: How) -> bool {
-        let source = self.source();
-        if hay.words == Words::Dotted
-            // What the hint takes in may begin before `at`, so a search from there on has none.
-            || (at > 0 && how == How::Search)
-            || !(source.looks_around || hay.words >= Words::Letters)
-        {
+        // What the hint takes in may begin before `at`, so a search from there on has none.
+        let hinted = (at == 0 || how != How::Search)
+            && (self.source().looks_around || hay.words >= Words::Letters);
+        hay.words != Words::Dotted
+            && (self.lacks_what_it_needs(hay, at, how, hinted)
+                || (hinted
+                    && self.hint(hay, how).is_some_and(|h| !h.may_match(input(hay.text, at, how)))))
+    }
+
+    /// Whether `hay` cannot match, as far as is known without an engine. Asked only as long as the
+    /// one that would tell is not set up: that one is faster then.
+    fn lacks_what_it_needs(&self, hay: Hay, at: usize, how: How, hinted: bool) -> bool {
+        let is_set_up = if hinted {
+            self.hints[hint_place(hay, how)].get().is_some()
+        } else {
+            self.engines[self.engine_place(hay, how)].get().is_some()
+        };
+        // The tests ask every time, to have more to compare.
+        if is_set_up && !cfg!(test) {
             return false;
         }
-        let hint = self.hints[how as usize].get_or_init(|| hint(&source.text, how));
-        hint.as_ref().is_some_and(|h| !h.may_match(input(hay.text, at, how)))
+        let needs = self.needs.get_or_init(|| Needs::of(&self.source().text));
+        needs.is_some_and(|needs| !needs.may_be_in(&hay.text[at..]))
+    }
+
+    fn hint(&self, hay: Hay, how: How) -> Option<&Quick> {
+        let new = || hint(&self.source().text, how, hay.words == Words::Plain);
+        self.hints[hint_place(hay, how)].get_or_init(new).as_ref()
+    }
+
+    /// That neither a quick look nor what is left out for a text of ASCII changes an answer: here
+    /// is what the engine says that knows other texts too. All the tests go through this.
+    #[cfg(test)]
+    fn check(&self, hay: Hay, at: usize, how: How, found: Option<(usize, usize)>) {
+        const SHORT: usize = 300; // or the tests of the time that a long text takes would fail
+        if hay.text.len() > SHORT {
+            return;
+        }
+        let hay =
+            Hay { words: if hay.words == Words::Plain { Words::Ascii } else { hay.words }, ..hay };
+        let slow = match self.engine(hay, how) {
+            Engine::Plain(regex) => {
+                regex.search(&input(hay.text, at, how)).map(|m| (m.start(), m.end()))
+            }
+            Engine::LooksAround(regex) => match regex.find_input(around(hay.text, at, how)) {
+                Ok(found) => found.map(|m| (m.start(), m.end())),
+                Err(_) => return, // it gave up
+            },
+        };
+        assert_eq!(found, slow, "{} in {:?} from {at}", self.source().text, hay.text);
     }
 
     fn run<'t>(&self, hay: Hay<'t>, at: usize, how: How) -> Option<Groups<'t>> {
+        let found = self.groups(hay, at, how);
+        #[cfg(test)]
+        self.check(hay, at, how, found.as_ref().and_then(|found| found.span(0)));
+        found
+    }
+
+    fn groups<'t>(&self, hay: Hay<'t>, at: usize, how: How) -> Option<Groups<'t>> {
         if self.surely_not(hay, at, how) {
             return None;
         }
@@ -334,6 +395,13 @@ impl Pattern {
 
     /// Like `run`, for when only the place matters.
     fn place(&self, hay: Hay, at: usize, how: How) -> Option<(usize, usize)> {
+        let found = self.span(hay, at, how);
+        #[cfg(test)]
+        self.check(hay, at, how, found);
+        found
+    }
+
+    fn span(&self, hay: Hay, at: usize, how: How) -> Option<(usize, usize)> {
         if self.surely_not(hay, at, how) {
             return None;
         }
@@ -432,6 +500,11 @@ impl Pattern {
     }
 }
 
+/// Where the hint for such a text is.
+fn hint_place(hay: Hay, how: How) -> usize {
+    how as usize + if hay.words == Words::Plain { 3 } else { 0 }
+}
+
 fn input(text: &str, at: usize, how: How) -> Input<'_> {
     let anchored = if how == How::Here { Anchored::Yes } else { Anchored::No };
     Input::new(text).span(at..text.len()).anchored(anchored)
@@ -524,7 +597,7 @@ fn translated(source: &str, words: Words, ends: bool) -> String {
         let source = if words == Words::Dotted { with_dotted(source) } else { source.into() };
         written_out(&source, words, ends, LETTERS, r"\p{Nd}")
     } else {
-        let letters = if words == Words::Ascii { "A-Za-z" } else { LATIN };
+        let letters = if words <= Words::Ascii { "A-Za-z" } else { LATIN };
         written_out(source, words, ends, letters, "0-9")
     }
 }
@@ -582,7 +655,11 @@ fn with_dotted(source: &str) -> String {
 }
 
 fn written_out(source: &str, words: Words, ends: bool, letters: &str, digits: &str) -> String {
-    let space = if words <= Words::Latin { SPACES } else { SPACE };
+    let space = match words {
+        Words::Plain => r"\t-\r\x1c-\x20",
+        Words::Ascii | Words::Latin => SPACES,
+        _ => SPACE,
+    };
     let source = source
         .replace(r"[^\W\d_]", &format!("[{letters}]"))
         .replace(r"[^\W_]", &format!("[{letters}{digits}]"))
@@ -604,7 +681,9 @@ fn written_out(source: &str, words: Words, ends: bool, letters: &str, digits: &s
                     ('s', false) => out.push_str(&format!("[{space}]")),
                     ('S', false) => out.push_str(&format!("[^{space}]")),
                     ('b', false) => out.push_str(&match words {
-                        Words::Ascii | Words::Latin | Words::Letters => r"\b".to_string(),
+                        Words::Plain | Words::Ascii | Words::Latin | Words::Letters => {
+                            r"\b".to_string()
+                        }
                         Words::Any | Words::Dotted => {
                             let w = word();
                             format!("(?:(?<=[{w}])(?![{w}])|(?<![{w}])(?=[{w}]))")
@@ -627,8 +706,8 @@ fn written_out(source: &str, words: Words, ends: bool, letters: &str, digits: &s
 }
 
 /// A quick pattern that matches wherever `source` does. None if there is no such.
-fn hint(source: &str, how: How) -> Option<Quick> {
-    let all = tree(source, For::Hint(how == How::Search))?;
+fn hint(source: &str, how: How, plain: bool) -> Option<Quick> {
+    let all = tree(source, For::Hint { anywhere: how == How::Search, plain })?;
     Quick::new(&if how == How::Whole { whole(all) } else { all })
 }
 

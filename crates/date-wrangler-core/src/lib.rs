@@ -29,6 +29,7 @@ mod linking;
 pub mod mcp;
 mod merging;
 mod modifiers;
+mod needs;
 mod normalize;
 mod openings;
 mod pattern;
