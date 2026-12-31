@@ -5,8 +5,11 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::config::*;
+use crate::connectors::Raw;
+use crate::prefilter::might_hold_a_date;
 use crate::rules::parts::Reading;
 use crate::rules::RULES;
+use crate::scanning::{ordinal_lists, scan};
 use crate::spec::Spec;
 use crate::types::{Basis, Grain, Mod};
 
@@ -113,5 +116,54 @@ fn every_rule_reads_what_the_python_rule_reads() {
     for (rule, lines) in &wrong {
         println!("{rule} {}:\n  {}", lines.len(), lines[..lines.len().min(4)].join("\n  "));
     }
+    assert!(wrong.is_empty());
+}
+
+fn scanned(text: &str, cfg: &Config) -> String {
+    let show_all = |raws: &[Raw]| -> Vec<String> {
+        let one = |r: &Raw| format!("{} {}-{} {}", r.rule, r.start, r.end, show(&r.spec));
+        raws.iter().map(one).collect()
+    };
+    let mut diags = vec![];
+    let raws = scan(text, cfg, Some(&mut diags));
+    let mut out = show_all(&raws);
+    let listed = show_all(&ordinal_lists(raws, text, cfg));
+    let listed = if listed == out { vec!["same".to_string()] } else { listed };
+    out.push("|".into());
+    out.extend(listed);
+    out.push("|".into());
+    out.extend(diags.iter().map(|d| format!("{} {}-{} {}", d.rule, d.span.0, d.span.1, d.reason)));
+    out.join(" ; ")
+}
+
+#[test]
+fn every_scan_finds_what_the_python_scan_finds() {
+    let Ok(path) = std::env::var("DW_SCAN") else { return };
+    let all: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let configs: Vec<Config> = all["configs"].as_array().unwrap().iter().map(config).collect();
+    let rows = all["rows"].as_array().unwrap();
+    let mut wrong = vec![];
+    let start = std::time::Instant::now();
+    let texts: Vec<&str> = rows.iter().map(|row| row[0].as_str().unwrap()).collect();
+    for _ in 0..2 {
+        let found: usize = texts.iter().map(|text| scan(text, &configs[0], None).len()).sum();
+        println!("{found} dates after {:?}", start.elapsed());
+    }
+    for row in rows {
+        let text = row[0].as_str().unwrap();
+        if row[1] != might_hold_a_date(text) {
+            wrong.push(format!("{text:?} holds a date: py {}", row[1]));
+        }
+        for (i, cfg) in configs.iter().enumerate() {
+            let want = row[2 + i].as_str().unwrap_or_else(|| row[2].as_str().unwrap());
+            let got = std::panic::catch_unwind(|| scanned(text, cfg));
+            let got = got.unwrap_or_else(|_| "PANIC".into());
+            if got != want {
+                wrong.push(format!("[{i}] {text:?}\n   py {want}\n   rs {got}"));
+            }
+        }
+    }
+    println!("{} texts, {} differ", rows.len(), wrong.len());
+    println!("{}", wrong[..wrong.len().min(12)].join("\n"));
     assert!(wrong.is_empty());
 }

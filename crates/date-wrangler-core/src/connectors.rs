@@ -1,10 +1,49 @@
 #![allow(unused_imports)] // until the readers are here
+use crate::spec::Spec;
 use crate::text::Text;
 use crate::text::{any_of, joined};
 use crate::types::Mod;
 use crate::vocab::{
     ANY_OF_MONTH_NAMES, ANY_OF_UNIT_WORDS, ANY_OF_WEEKDAY_NAMES, BUSINESS_DAYS, COUNT_WORDS,
 };
+
+/// A fragment that looked like a date but could not be resolved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub text: String,
+    pub span: (usize, usize),
+    pub rule: &'static str,
+    pub reason: String,
+}
+
+impl Diagnostic {
+    /// About `text[start..end]`.
+    pub fn new(
+        text: &str,
+        start: usize,
+        end: usize,
+        rule: &'static str,
+        reason: impl Into<String>,
+    ) -> Diagnostic {
+        let part = text[start..end].to_string();
+        Diagnostic { text: part, span: (start, end), rule, reason: reason.into() }
+    }
+}
+
+/// A scanned fragment, before linking and resolution.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Raw {
+    pub rule: &'static str,
+    pub spec: Spec,
+    pub start: usize,
+    pub end: usize,
+}
+
+impl Raw {
+    pub fn new(rule: &'static str, spec: Spec, start: usize, end: usize) -> Raw {
+        Raw { rule, spec, start, end }
+    }
+}
 
 pattern! {
     /// A gap that joins two periods into one span.

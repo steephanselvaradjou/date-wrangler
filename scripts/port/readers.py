@@ -21,6 +21,7 @@ from date_wrangler.config import (
 from date_wrangler.rules import RULES
 from date_wrangler.spec import Spec
 from date_wrangler.types import Basis
+from date_wrangler.vocab import MONTHS  # noqa: F401
 
 r = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 11)
 MADE_PER_RULE = 260
@@ -126,14 +127,18 @@ def answer(rule, fragment, cfg):
     return show(got)
 
 
-def main():
+def test_texts():
     texts = set()
     for path in glob.glob("./tests/test_*.py"):
         for node in ast.walk(ast.parse(open(path, encoding="utf8").read())):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 if 1 < len(node.value) < 160:
                     texts.add(node.value)
-    texts = sorted(texts)
+    return sorted(texts)
+
+
+def main():
+    texts = test_texts()
     configs = [config(c) for c in CONFIGS]
     rows, few = [], []
     for rule in RULES:
@@ -171,4 +176,5 @@ def main():
     print(len(rows), "fragments", read, "read", refused, "refused; few:", few)
 
 
-main()
+if __name__ == "__main__":
+    main()

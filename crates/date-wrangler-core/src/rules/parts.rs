@@ -220,6 +220,7 @@ text! { WEEKDAY_ALT = "{ANY_OF_WEEKDAY_NAMES}" }
 pub type Read = Result<Option<Spec>>;
 pub type Parts = Vec<(Spec, usize, usize)>;
 
+#[derive(Clone)]
 #[allow(clippy::large_enum_variant)] // made once for each match, and never kept
 pub enum Reading {
     One(Spec),

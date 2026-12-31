@@ -139,6 +139,16 @@ impl Words {
     }
 }
 
+pattern! { WORD = r"\w" }
+
+/// Whether `c` can be part of a word: a letter, a digit or `_`.
+pub fn is_word(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric() || c == '_';
+    }
+    Words::has(c).unwrap_or_else(|| WORD.is_in(&*c.encode_utf8(&mut [0; 4])))
+}
+
 /// A text to search, which has been looked at once.
 #[derive(Clone, Copy)]
 pub struct Hay<'t> {
