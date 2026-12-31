@@ -8,6 +8,12 @@ mod text;
 mod types;
 mod beside;
 mod calendars;
+/// What the command does. It is here for the program itself, and for those of the other packages.
+#[cfg(feature = "tool")]
+#[doc(hidden)]
+pub mod cli;
+#[cfg(feature = "cli")]
+mod clock;
 mod config;
 mod connectors;
 mod date;
@@ -36,6 +42,8 @@ mod sql;
 mod strftime;
 mod substitute;
 mod tokens;
+#[cfg(feature = "tool")]
+pub mod tool;
 mod tree;
 mod vocab;
 mod wrangler;
@@ -46,6 +54,8 @@ mod same_outputs;
 mod same_parse;
 #[cfg(test)]
 mod same_readers;
+#[cfg(all(test, feature = "tool"))]
+mod same_tool;
 
 #[cfg(test)]
 mod same_base {

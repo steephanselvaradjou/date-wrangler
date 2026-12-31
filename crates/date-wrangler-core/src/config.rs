@@ -9,55 +9,65 @@ use crate::error::{Error, Result};
 use crate::types::{Anchor, Basis};
 use crate::vocab::MONTH_DISPLAY;
 
-/// How to read a date of numbers alone, such as `03/04/2024`: 3 April to most of the world and
-/// 4 March in the US. What can only be read one way -- ISO, or a part above 12 -- is read so.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum DateOrder {
-    #[default]
-    Dmy,
-    Mdy,
-    Ymd,
+named! {
+    /// How to read a date of numbers alone, such as `03/04/2024`: 3 April to most of the world and
+    /// 4 March in the US. What can only be read one way -- ISO, or a part above 12 -- is read so.
+    #[derive(Default)]
+    DateOrder {
+        #[default]
+        Dmy = "DMY",
+        Mdy = "MDY",
+        Ymd = "YMD",
+    }
 }
 
-/// What two digits after a month's name are, as in `jan 24`: the day in prose, and the year in a
-/// list such as "jan 24, feb 24, mar 24". One digit or an ending (`jan 24th`) is always a day, and
-/// an apostrophe, four digits or anything above 31 a year.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum MonthNumber {
-    #[default]
-    Day,
-    Year,
+named! {
+    /// What two digits after a month's name are, as in `jan 24`: the day in prose, and the year in a
+    /// list such as "jan 24, feb 24, mar 24". One digit or an ending (`jan 24th`) is always a day, and
+    /// an apostrophe, four digits or anything above 31 a year.
+    #[derive(Default)]
+    MonthNumber {
+        #[default]
+        Day = "day",
+        Year = "year",
+    }
 }
 
-/// Which week is week 1: `week 10 of 2026`.
-///
-/// ISO weeks run from Monday to Sunday, and week 1 has the year's first Thursday. Otherwise it is
-/// the one with 1 January, and weeks start on `week_starts_on`, as in the US and in Excel's
-/// `WEEKNUM`. `2026-W10`, `CW10`, `KW 10` and `ISO week 10` are ISO weeks under either.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum WeekNumbering {
-    #[default]
-    Iso,
-    January1,
+named! {
+    /// Which week is week 1: `week 10 of 2026`.
+    ///
+    /// ISO weeks run from Monday to Sunday, and week 1 has the year's first Thursday. Otherwise it is
+    /// the one with 1 January, and weeks start on `week_starts_on`, as in the US and in Excel's
+    /// `WEEKNUM`. `2026-W10`, `CW10`, `KW 10` and `ISO week 10` are ISO weeks under either.
+    #[derive(Default)]
+    WeekNumbering {
+        #[default]
+        Iso = "iso",
+        January1 = "january_1",
+    }
 }
 
-/// Which calendar year a fiscal year is named after. With a start in April, FY2024 is April 2023
-/// to March 2024 by its end (India, the UK, Australia), and begins in 2024 by its start.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum YearLabel {
-    #[default]
-    EndYear,
-    StartYear,
+named! {
+    /// Which calendar year a fiscal year is named after. With a start in April, FY2024 is April 2023
+    /// to March 2024 by its end (India, the UK, Australia), and begins in 2024 by its start.
+    #[derive(Default)]
+    YearLabel {
+        #[default]
+        EndYear = "end_year",
+        StartYear = "start_year",
+    }
 }
 
-/// How eagerly the bare name of a month is taken for one: "strict" needs a year or another sign
-/// of a period, and "greedy" takes any.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Strictness {
-    Strict,
-    #[default]
-    Balanced,
-    Greedy,
+named! {
+    /// How eagerly the bare name of a month is taken for one: "strict" needs a year or another sign
+    /// of a period, and "greedy" takes any.
+    #[derive(Default)]
+    Strictness {
+        Strict = "strict",
+        #[default]
+        Balanced = "balanced",
+        Greedy = "greedy",
+    }
 }
 
 /// The fiscal year: when it starts, and which year names it.
@@ -131,11 +141,7 @@ impl FiscalCalendar {
 impl fmt::Display for FiscalCalendar {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let month = &MONTH_DISPLAY[self.start_month as usize - 1][..3];
-        let label = match self.label_by {
-            YearLabel::EndYear => "end_year",
-            YearLabel::StartYear => "start_year",
-        };
-        write!(f, "FY starts {month}, labelled by {label}")
+        write!(f, "FY starts {month}, labelled by {}", self.label_by.name())
     }
 }
 

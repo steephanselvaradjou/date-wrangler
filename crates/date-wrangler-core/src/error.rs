@@ -12,6 +12,8 @@ pub enum ErrorKind {
     Overflow,
     /// A setting or an argument that cannot be.
     Value,
+    /// Arguments of the tool that it cannot use. The message is for the model that sent them.
+    Argument,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +35,11 @@ impl Error {
 
     pub(crate) fn value(message: impl Into<String>) -> Error {
         Error { kind: ErrorKind::Value, message: message.into() }
+    }
+
+    #[cfg(feature = "tool")]
+    pub(crate) fn argument(message: impl Into<String>) -> Error {
+        Error { kind: ErrorKind::Argument, message: message.into() }
     }
 
     pub fn kind(&self) -> ErrorKind {
