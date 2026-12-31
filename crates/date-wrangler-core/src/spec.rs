@@ -3,6 +3,8 @@
 //! That happens in `resolve.rs`, once today and the settings are known. Keeping the two apart lets
 //! both ends of a span agree on a year and a basis first.
 
+use std::hash::{Hash, Hasher};
+
 use crate::types::{Anchor, Basis, Grain, Mod};
 
 /// A slice of a period: "first half of March", "late 2024". Early, mid and late are thirds.
@@ -56,7 +58,7 @@ pub enum Kind {
 
 /// A recognised period. None in `year` or `basis` means "not stated": a later stage fills it in
 /// from the other end of a span, or from the settings.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spec {
     pub kind: Kind,
     pub year: Option<i64>,
@@ -115,6 +117,17 @@ pub struct Spec {
     pub since: bool,
 }
 
+/// A confidence is always a number.
+impl Eq for Spec {}
+
+impl Hash for Spec {
+    /// Of what tells one period from another, most often.
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        (self.kind, self.year, self.month, self.day, self.index).hash(state);
+        (self.count, self.unit, self.direction, self.year_offset).hash(state);
+    }
+}
+
 impl Spec {
     pub fn new(kind: Kind) -> Spec {
         Spec {
@@ -148,6 +161,16 @@ impl Spec {
             anchor: None,
             since: false,
         }
+    }
+
+    /// Whether it says which year it is in: "Q1 2024", or "Q1 last year".
+    pub fn names_a_year(&self) -> bool {
+        self.year.is_some() || self.year_offset.is_some()
+    }
+
+    /// The same, but for "this year", which says no more than leaving the year out does.
+    pub fn names_another_year(&self) -> bool {
+        self.year.is_some() || self.year_offset.unwrap_or(0) != 0
     }
 
     /// Whether the period moves with today, and so cannot take a year.

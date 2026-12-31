@@ -1,7 +1,13 @@
-#![allow(unused_imports)] // until the readers are here
+//! Words beside a date that make its answer another period, where no rule reads them: a limit
+//! ("more than 2 weeks from now"), an exclusion ("2025 except December"), some of its days
+//! ("Mondays in March"), and a count from something unread ("2 days before the launch").
+
+use crate::connectors::Raw;
+use crate::pattern::{Groups, Pattern};
 use crate::rules::idioms::NO_QUANTITY_BEFORE;
-use crate::text::Text;
-use crate::text::{any_of, joined};
+use crate::spec::{Kind, Spec};
+use crate::text::{after, back, before, joined, one_spaced, part, strip, Text};
+use crate::types::Grain;
 use crate::vocab::{
     ANY_OF_MONTH_NAMES, ANY_OF_UNIT_WORDS, ANY_OF_WEEKDAYS, BUSINESS_DAYS as BIZ, COUNT_WORDS,
 };
@@ -251,3 +257,213 @@ pattern! {
         r"|looks?|looked)\b"
 }
 pattern! { SOME_OF_A_YEAR (i) = r"\s*,\s*\d{{1,2}}\s+of\s+$" }
+
+/// How much text either side is looked at: enough for the longest phrase above.
+pub const REACH: usize = 48;
+
+/// Whether `raw` is a count from what follows it, which no date was read from: "2 days before the
+/// launch". A count from a date is joined to it before this is asked.
+pub fn counts_from_something_unread(raw: &Raw, text: &str) -> bool {
+    if !matches!(raw.rule, "ago" | "business_ago") {
+        return false;
+    }
+    // The mark is where the match ends: only its own last word may point on.
+    let said = &text[back(text, raw.end, 8).max(raw.start)..raw.end];
+    COUNTS_FROM_SOMETHING.is_in(&format!("{said}\0{}", after(text, raw.end, 24)))
+}
+
+/// Where the last match of `pattern` ends.
+fn last_end(pattern: &Pattern, text: &str) -> Option<usize> {
+    pattern.all(text).last().map(Groups::end)
+}
+
+fn is_done(rest: &str) -> bool {
+    rest.trim_matches([' ', '.', '!', '?']).is_empty()
+}
+
+/// Whether "older than 18 years" says how old somebody is, and names no date.
+///
+/// The nearest word says whose age it is: the records of "patient records older than 7 years", and
+/// the users of "accounts of users older than 18 years".
+pub fn is_someones_age(raw: &Raw, text: &str) -> bool {
+    if raw.rule != "older_than" {
+        return false;
+    }
+    let before = before(text, raw.start, REACH);
+    let kept = last_end(&KEPT, before);
+    if last_end(&YOUNG, before) > kept || kept.is_none() && MUST_BE.is_in(before) {
+        return true;
+    }
+    if raw.spec.shift.is_none_or(|(_, unit)| unit != Grain::Year) {
+        return false;
+    }
+    if kept.is_some() {
+        return last_end(&PEOPLE, before) > kept;
+    }
+    let alone = strip(before).is_empty() && is_done(after(text, raw.end, REACH));
+    !alone || ["old", "OLD", "Old"].iter().any(|w| text[..raw.end].ends_with(w))
+}
+
+/// Whether "L30D" may be a part, or "L4W" a postcode: it is the last 30 days only by itself or
+/// beside a figure, "revenue L30D". Months are left: "L3M" names little else.
+pub fn is_a_part_number(raw: &Raw, text: &str) -> bool {
+    if raw.rule != "trailing_months" || text[..raw.end].ends_with(['m', 'M']) {
+        return false;
+    }
+    let (before, after) = (before(text, raw.start, REACH), after(text, raw.end, REACH));
+    if strip(before).is_empty() && is_done(after) {
+        return false;
+    }
+    if FIGURE_AFTER.starts(after) && !before.ends_with('-') {
+        return false;
+    }
+    !(FIGURE_BEFORE.is_in(before) && NO_THING_AFTER.at(after, 0).is_some())
+}
+
+/// For each match, whether the words before the one ahead of it are about it too: April in
+/// "excluding March and April". `gaps` is what stands before each match, and `ends` is where each
+/// ends.
+pub fn shares_its_lead(gaps: &[&str], text: &str, ends: &[usize]) -> Vec<bool> {
+    let listed = |(i, gap): (usize, &&str)| i > 0 && LISTED.is_all(*gap);
+    let mut shared: Vec<bool> = gaps.iter().enumerate().map(listed).collect();
+    // From the end: whether "and" is still to come in the list each is in.
+    let mut joined = false;
+    for i in (1..gaps.len()).rev() {
+        if !shared[i] {
+            joined = false;
+            continue;
+        }
+        if joined {
+            continue;
+        }
+        let after = after(text, ends[i], 12);
+        let first = (!shared[i - 1]).then(|| before(gaps[i - 1], gaps[i - 1].len(), REACH));
+        let link = one_spaced(gaps[i]);
+        if link == "," {
+            let opens =
+                first.is_some_and(|first| OPENS_LEFT_OUT.is_in(first)) && MORE_WORDS.starts(after);
+            shared[i] = !(opens || THEN_A_VERB.starts(after));
+        } else {
+            // "Excluding March, and April was great": two clauses, not a list of two.
+            joined = !(first.is_some() && link.starts_with(',') && THEN_A_VERB.starts(after));
+            shared[i] = joined;
+        }
+    }
+    shared
+}
+
+/// What stands around a match.
+pub struct Beside<'t> {
+    pub before: &'t str,
+    pub after: &'t str,
+    /// What stands before the list this one is in, or before it alone.
+    pub lead: &'t str,
+    /// The match this one touches, if there is one.
+    pub day_before: Option<&'t str>,
+    /// Whether another match touches its end: "weekend before last week" is two.
+    pub then_a_date: bool,
+}
+
+/// The words straight before or after `said` that make it another period, if any.
+pub fn unread_beside(said: &str, beside: &Beside) -> Option<String> {
+    let &Beside { before, after, lead, then_a_date, .. } = beside;
+    let found = |g: Option<Groups>| g.map(|g| g.whole().to_string());
+    let first = || {
+        // What stands beside the match is looked at first where it settles it: most often there
+        // is nothing, and looking there is quicker than reading the match.
+        let quarters = SOME_QUARTERS_BEFORE.search(before, 0);
+        let quarters_after = || SOME_QUARTERS_AFTER.at(after, 0);
+        SOME_DAYS_BEFORE
+            .search(lead, 0)
+            .or_else(|| COUNT_BEFORE.search(before, 0))
+            .or_else(|| quarters.filter(|_| OPENS_WITH_A_YEAR.starts(said)))
+            .or_else(|| quarters_after().filter(|_| ENDS_WITH_A_YEAR.is_in(said)))
+            .or_else(|| limit_before(said, before))
+            .or_else(|| LEFT_OUT_BEFORE.search(lead, 0).filter(|_| !IS_BOUNDED.starts(said)))
+    };
+    let second = || {
+        LEAVES_OUT_AFTER
+            .at(after, 0)
+            .or_else(|| SOME_DAYS_AFTER.at(after, 0))
+            .or_else(|| NAMED_FROM.at(after, 0).filter(|_| A_WEEKEND.is_all(said)))
+            .or_else(|| {
+                let date = then_a_date.then(|| THEN_A_DATE.at(after, 0)).flatten();
+                date.filter(|_| IS_A_DAY.is_all(said))
+            })
+            .or_else(|| {
+                let from = if then_a_date { &WINDOW_FROM_A_DATE } else { &WINDOW_FROM };
+                from.at(after, 0).filter(|_| A_WINDOW.starts(said))
+            })
+            .or_else(|| BUT_ONE_AFTER.at(after, 0).filter(|_| LAST_ONE.starts(said)))
+            .or_else(|| {
+                let any = !before.is_empty() && ENDS_BUT_ONE.is_in(said);
+                any.then(|| ALL_OF_THEM.search(before, 0)).flatten()
+            })
+    };
+    let words = found(first()).or_else(|| bound_before(said, beside)).or_else(|| found(second()));
+    words.map(|w| w.trim_matches([' ', ',', '(']).to_string())
+}
+
+/// "more than" before "2 weeks ago", and "not" before "older than 90 days".
+fn limit_before<'t>(said: &str, before: &'t str) -> Option<Groups<'t>> {
+    if before.is_empty() {
+        return None;
+    }
+    let count = || {
+        if !IS_A_COUNT.starts(said) {
+            return None;
+        }
+        LIMIT_BEFORE.search(before, 0).or_else(|| FIRST_OF_TWO.search(before, 0)).or_else(|| {
+            let stretch = A_STRETCH.starts(said);
+            if stretch { &A_STRETCH_BEFORE } else { &WITHIN_BEFORE }.search(before, 0)
+        })
+    };
+    count().or_else(|| NOT_BEFORE.search(before, 0).filter(|_| IS_A_LIMIT.starts(said)))
+}
+
+/// The count, or the day, that a match which is a bound is measured from: "3 weeks" before "after
+/// last month".
+fn bound_before(said: &str, beside: &Beside) -> Option<String> {
+    if !STARTS_AS_A_BOUND.starts(said) {
+        return None;
+    }
+    let touching = beside.day_before.map(|day| format!("{day} "));
+    let before = touching.as_deref().unwrap_or(beside.before);
+    let counted = COUNT_THEN_A_BOUND.search(before, 0).filter(|_| !HAS_AN_END.starts(said));
+    let day = || ENDS_IN_A_DAY.search(before, 0).filter(|_| said.starts_with(['a', 'A', 'b', 'B']));
+    counted.or_else(day).map(|g| g.whole().to_string())
+}
+
+/// Whether what follows a period takes some of it away: "2026 except Q1".
+pub fn leaves_some_out(after: &str) -> bool {
+    LEAVES_OUT_AFTER.starts(after)
+}
+
+/// Give a period with no year the one said beside it: the Q1 of "2026 except Q1" is 2026's, and so
+/// is the Q3 of "in Q3, 5 of 2026 stores closed". Not of "in Q3, 5 of the 2024 intake", which says
+/// which intake and not when.
+///
+/// `is_a_year` tells a year from a count: "we sold 2000 except in March".
+pub fn years_from_what_is_beside(raws: &mut [Raw], text: &str, is_a_year: impl Fn(&Raw) -> bool) {
+    let year_of =
+        |to: &Spec, from: &Spec| Spec { year: from.year, basis: to.basis.or(from.basis), ..*to };
+    for k in 1..raws.len() {
+        let (a, b) = (raws[k - 1], raws[k]);
+        let gap = part(text, a.end, b.start);
+        let named =
+            matches!(a.spec.kind, Kind::AbsDay | Kind::AbsMonth | Kind::AbsQuarter | Kind::AbsHalf);
+        let dated = b.spec.kind == Kind::AbsYear && b.spec.year.is_some();
+        if named && dated && !a.spec.names_a_year() && SOME_OF_A_YEAR.starts(gap) {
+            raws[k - 1].spec = year_of(&a.spec, &b.spec);
+        }
+        let a = raws[k - 1];
+        if a.spec.year.is_some()
+            && !b.spec.names_a_year()
+            && !b.spec.is_relative()
+            && LEAVES_OUT_GAP.starts(gap)
+            && is_a_year(&a)
+        {
+            raws[k].spec = year_of(&b.spec, &a.spec);
+        }
+    }
+}

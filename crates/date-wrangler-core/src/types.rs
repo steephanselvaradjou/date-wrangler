@@ -68,6 +68,34 @@ named! {
     }
 }
 
+named! {
+    /// How a match is joined to the one before it in its group. A `Range` is a span that could not
+    /// be made, which the diagnostics explain.
+    JoinedBy {
+        List = "list",
+        Compare = "compare",
+        Range = "range",
+    }
+}
+
+/// A range of days, and where in the text it came from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DateMatch {
+    pub range: DateRange,
+    pub text: String,
+    /// Where `text` begins and ends in what was given, in bytes.
+    pub span: (usize, usize),
+    pub confidence: f64,
+    /// Dates named together share a group: "Q1 and Q3", "2019 versus 2020". Groups are numbered from
+    /// 0 in the order they appear, and a date on its own has one to itself.
+    pub group: usize,
+    /// None for the first in a group.
+    pub joined_by: Option<JoinedBy>,
+    /// The two periods a span was made from, each as it reads on its own: "from 2012 to 2013" is
+    /// 2012 and 2013, "1-15 March" the 1st and the 15th. None for anything else.
+    pub endpoints: Option<(DateRange, DateRange)>,
+}
+
 impl Grain {
     /// How many months one has. None for a week and a day.
     fn months(self) -> Option<i64> {

@@ -12,21 +12,28 @@ mod date;
 mod error;
 mod fold;
 mod linking;
+mod merging;
+mod modifiers;
 mod normalize;
 mod openings;
 mod pattern;
 mod pipeline;
 mod prefilter;
 mod qualifiers;
+mod resolve;
 #[rustfmt::skip]
 mod rules;
 mod scanning;
+mod slices;
 mod spec;
 mod tokens;
 mod tree;
 mod types;
 mod vocab;
+mod wrangler;
 
+#[cfg(test)]
+mod same_parse;
 #[cfg(test)]
 mod same_readers;
 

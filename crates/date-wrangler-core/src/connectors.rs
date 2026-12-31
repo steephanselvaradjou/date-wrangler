@@ -1,7 +1,6 @@
-#![allow(unused_imports)] // until the readers are here
-use crate::spec::Spec;
-use crate::text::Text;
-use crate::text::{any_of, joined};
+use crate::pattern::Pattern;
+use crate::spec::{Kind, Spec};
+use crate::text::{after, before, is_space, joined, Text};
 use crate::types::Mod;
 use crate::vocab::{
     ANY_OF_MONTH_NAMES, ANY_OF_UNIT_WORDS, ANY_OF_WEEKDAY_NAMES, BUSINESS_DAYS, COUNT_WORDS,
@@ -30,8 +29,36 @@ impl Diagnostic {
     }
 }
 
+/// The diagnostics of one text, or nothing where nobody asked for them: a long text of dates that
+/// do not go together has many, each with its own copy of the words.
+pub struct Notes(Option<Vec<Diagnostic>>);
+
+impl Notes {
+    pub fn kept() -> Notes {
+        Notes(Some(vec![]))
+    }
+
+    pub fn dropped() -> Notes {
+        Notes(None)
+    }
+
+    pub fn add(&mut self, note: impl FnOnce() -> Diagnostic) {
+        if let Some(notes) = &mut self.0 {
+            notes.push(note());
+        }
+    }
+
+    pub fn all(self) -> Vec<Diagnostic> {
+        self.0.unwrap_or_default()
+    }
+
+    pub fn each(&mut self) -> impl Iterator<Item = &mut Diagnostic> {
+        self.0.iter_mut().flatten()
+    }
+}
+
 /// A scanned fragment, before linking and resolution.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Raw {
     pub rule: &'static str,
     pub spec: Spec,
@@ -362,3 +389,201 @@ pattern! {
     ORDINAL_THEN (i) = r"\bthe\s+(?:second|third|fourth|fifth)[\s-]+$"
 }
 pattern! { ARTICLE (i) = r"(?<![\w'])the\s+$" }
+
+pattern! { ONWARDS (i) = r"^\s*onwards?\b" }
+pattern! {
+    /// "2012 and later", "2012 or after": everything from it, inclusive -- but not when another
+    /// date follows, as in "Q1 and after Q2", where the word is that date's.
+    AND_LATER (i) = r"^\s*(?:and|or)\s+(?:later|after|beyond|onwards?)\b{NO_DATE_AFTER}"
+}
+pattern! {
+    /// Not before one unit: "2024 and prior year" is two years. "2012 and prior years" is up to
+    /// 2012.
+    AND_EARLIER (i) =
+        r"^\s*(?:and|or)\s+(?:earlier|before|prior)\b{NO_DATE_AFTER}"
+        r"(?!\s+(?:year|quarter|month|week|fortnight|half|day|period)\b)"
+}
+/// What may stand after a date and says which side of it is meant.
+static MOD_SUFFIXES: [(&Pattern, Mod); 3] =
+    [(&ONWARDS, Mod::Since), (&AND_LATER, Mod::Since), (&AND_EARLIER, Mod::Until)];
+
+/// The bounding words straight after a date, and where they end in `after`.
+pub fn suffix_mod(after: &str) -> Option<(Mod, usize)> {
+    if after.is_empty() {
+        return None;
+    }
+    MOD_SUFFIXES.iter().find_map(|(pattern, bound)| Some((*bound, pattern.end_at(after, 0)?)))
+}
+
+/// The words that the prefixes can end in. Most dates follow some other word -- "in", "for", a
+/// measure -- and need no search at all.
+const PREFIX_LAST_WORDS: [&str; 31] = [
+    // "w.e. f." and "w e f", spaced as people type it.
+    "of",
+    "on",
+    "at",
+    "after",
+    "before",
+    "than",
+    "including",
+    "from",
+    "wef",
+    "w.e.f",
+    "by",
+    "e.f",
+    "f",
+    "since",
+    "starting",
+    "beginning",
+    "commencing",
+    "in",
+    "with",
+    "to",
+    "preceding",
+    "pre",
+    "upto",
+    "until",
+    "untill",
+    "till",
+    "til",
+    "uptil",
+    "through",
+    "thru",
+    "beyond",
+];
+
+/// The bounding words straight before a date, "no later than" or "w.e.f.".
+pub struct Bound<'t> {
+    pub modifier: Mod,
+    pub start: usize,
+    pub words: &'t str,
+}
+
+pub fn prefix_mod(before: &str) -> Option<Bound<'_>> {
+    // "pre-2012" and "post-2012" end in a hyphen.
+    if !before.ends_with('-') {
+        if !before.ends_with(is_space) {
+            return None;
+        }
+        let last = before.split(is_space).rfind(|w| !w.is_empty())?;
+        let last = last.trim_end_matches('.').to_lowercase();
+        if !PREFIX_LAST_WORDS.contains(&last.as_str()) {
+            return None;
+        }
+    }
+    let found = MOD_PREFIX_ANY.search(before, 0)?;
+    let which = (0..MOD_PREFIXES.len()).find(|i| found.span(i + 1).is_some())?;
+    Some(Bound { modifier: MOD_PREFIXES[which].1, start: found.start(), words: found.whole() })
+}
+
+/// A comparison operator straight before a date, and where it begins.
+pub fn operator_before(before: &str) -> Option<(Mod, usize)> {
+    if !before.contains(['<', '>', '≥', '≤']) {
+        return None;
+    }
+    let found = OPERATOR.search(before, 0)?;
+    let bound = match found.get(1)? {
+        ">=" | "=>" | "≥" => Mod::Since,
+        "<=" | "=<" | "≤" => Mod::Until,
+        ">" => Mod::After,
+        _ => Mod::Before,
+    };
+    Some((bound, found.span(1)?.0))
+}
+
+/// One day named from today -- "today", "tomorrow", "Friday", "next Monday" -- which a count can
+/// move on from, as it moves on from "15 March". Not a run of weekdays.
+pub fn a_day_from_today(spec: &Spec) -> bool {
+    spec.kind == Kind::DayKeyword
+        || spec.kind == Kind::Weekday && spec.weekday_span.is_none() && spec.count.is_none()
+}
+
+/// Whether `spec` is one day: "15 March", but also "15th of March", "the 15th", "the last day of
+/// March", "the first Monday of March" -- a day picked out of a period.
+pub fn names_a_day(spec: &Spec) -> bool {
+    matches!(spec.kind, Kind::AbsDay | Kind::DayKeyword | Kind::Weekday)
+        || spec.day_of_period.is_some()
+        || spec.nth_weekday.is_some()
+}
+
+/// Whether a match of `rule` needs a cue in "balanced" mode.
+pub fn is_weak(rule: &str) -> bool {
+    matches!(rule, "month" | "bare_year" | "weekday" | "ordinal_day" | "week_bare" | "quoted_year")
+}
+
+const JOINING_WORDS: [&str; 14] = [
+    "vs", "versus", "and", "or", "to", "through", "thru", "till", "until", "against", "compared",
+    "plus", "than", "over",
+];
+/// Nouns a month can own or qualify, so they are never surname or possessive evidence.
+const MONTH_NOUNS: [&str; 38] = [
+    "quarter",
+    "month",
+    "year",
+    "half",
+    "period",
+    "results",
+    "figures",
+    "numbers",
+    "revenue",
+    "revenues",
+    "sales",
+    "report",
+    "reports",
+    "data",
+    "total",
+    "totals",
+    "earnings",
+    "close",
+    "forecast",
+    "budget",
+    "actuals",
+    "performance",
+    "growth",
+    "spend",
+    "cost",
+    "costs",
+    "invoice",
+    "invoices",
+    "statement",
+    "statements",
+    "onwards",
+    "quarterly",
+    "monthly",
+    "target",
+    "targets",
+    "run",
+    "intake",
+    "cohort",
+];
+
+/// Whether a month word is being used as somebody's name.
+///
+/// Four signals, each on its own enough: a title in front, a surname behind, a possessive over a
+/// noun no month owns, or a verb only people perform. None of them needs a name list, which is the
+/// point -- June, May, April and August are all common names and no list would ever be complete.
+///
+/// This is shape, not meaning: "June saw record sales" is genuinely ambiguous and stays a month.
+/// The aim is only to stop the confident errors.
+pub fn looks_like_a_person(text: &str, start: usize, end: usize) -> bool {
+    let next = after(text, end, 24);
+    if NAME_TITLE.is_in(before(text, start, 24)) || PERSON_VERB.starts(next) {
+        return true;
+    }
+    let goes_with_a_month = |word: &str| MONTH_NOUNS.contains(&word.to_lowercase().as_str());
+    if opens_with_a_capital(&text[start..]) {
+        let surname = SURNAME.at(next, 0);
+        if let Some(surname) = surname.as_ref().and_then(|m| m.get(1)) {
+            let joins = JOINING_WORDS.contains(&surname.to_lowercase().as_str());
+            if !joins && !goes_with_a_month(surname) {
+                return true;
+            }
+        }
+    }
+    let owned = POSSESSIVE.at(next, 0);
+    owned.is_some_and(|m| m.get(1).is_some_and(|noun| !goes_with_a_month(noun)))
+}
+
+pub fn opens_with_a_capital(text: &str) -> bool {
+    text.starts_with(char::is_uppercase)
+}

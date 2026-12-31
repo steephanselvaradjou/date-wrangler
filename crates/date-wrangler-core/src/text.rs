@@ -92,6 +92,36 @@ pub fn ahead(text: &str, at: usize, count: usize) -> usize {
     text[at..].char_indices().nth(count).map_or(text.len(), |(i, _)| at + i)
 }
 
+/// `text[from..to]`, or nothing where that would end before it begins.
+pub fn part(text: &str, from: usize, to: usize) -> &str {
+    if from < to {
+        &text[from..to]
+    } else {
+        ""
+    }
+}
+
+/// The last `count` characters before `at`.
+pub fn before(text: &str, at: usize, count: usize) -> &str {
+    &text[back(text, at, count)..at]
+}
+
+/// The next `count` characters from `at` on.
+pub fn after(text: &str, at: usize, count: usize) -> &str {
+    &text[at..ahead(text, at, count)]
+}
+
+/// Where the line that `at` is in begins.
+pub fn line_of(text: &str, at: usize) -> usize {
+    text[..at].rfind('\n').map_or(0, |i| i + 1)
+}
+
+/// Whether `text` ends with one of `words`, which are in small letters, whatever its own are.
+pub fn ends_with_any(text: &str, words: &[&str]) -> bool {
+    let low = text.to_lowercase();
+    words.iter().any(|w| low.ends_with(w))
+}
+
 /// White space, with the four separators of ASCII, as in Python.
 pub fn is_space(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}')

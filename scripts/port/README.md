@@ -10,9 +10,11 @@ DW_MATCHES=target/matches.json cargo test --release every_match -- --nocapture
 python scripts/port/base.py target/base.json      # dates, ranges, fiscal years
 python scripts/port/readers.py target/readers.json 1    # what each rule reads; 1 is the random set
 python scripts/port/scan.py target/scan.json 1    # what is found in whole texts
+python scripts/port/parse.py target/parse.json 1    # what whole texts give, with diagnostics
 python scripts/port/words.py target/words.json    # clean-up of the text, numbers in words
 DW_READERS=target/readers.json cargo test --release every_rule_reads -- --nocapture
 DW_SCAN=target/scan.json cargo test --release every_scan -- --nocapture
+DW_PARSE=target/parse.json cargo test --release every_text -- --nocapture
 DW_BASE=target/base.json cargo test --release every_date -- --nocapture
 ```
 

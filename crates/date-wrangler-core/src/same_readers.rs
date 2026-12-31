@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::config::*;
-use crate::connectors::Raw;
+use crate::connectors::{Notes, Raw};
 use crate::prefilter::might_hold_a_date;
 use crate::rules::parts::Reading;
 use crate::rules::RULES;
@@ -124,15 +124,17 @@ fn scanned(text: &str, cfg: &Config) -> String {
         let one = |r: &Raw| format!("{} {}-{} {}", r.rule, r.start, r.end, show(&r.spec));
         raws.iter().map(one).collect()
     };
-    let mut diags = vec![];
-    let raws = scan(text, cfg, Some(&mut diags));
+    let mut notes = Notes::kept();
+    let raws = scan(text, cfg, &mut notes);
     let mut out = show_all(&raws);
     let listed = show_all(&ordinal_lists(raws, text, cfg));
     let listed = if listed == out { vec!["same".to_string()] } else { listed };
     out.push("|".into());
     out.extend(listed);
     out.push("|".into());
-    out.extend(diags.iter().map(|d| format!("{} {}-{} {}", d.rule, d.span.0, d.span.1, d.reason)));
+    out.extend(
+        notes.all().iter().map(|d| format!("{} {}-{} {}", d.rule, d.span.0, d.span.1, d.reason)),
+    );
     out.join(" ; ")
 }
 
@@ -146,7 +148,8 @@ fn every_scan_finds_what_the_python_scan_finds() {
     let start = std::time::Instant::now();
     let texts: Vec<&str> = rows.iter().map(|row| row[0].as_str().unwrap()).collect();
     for _ in 0..2 {
-        let found: usize = texts.iter().map(|text| scan(text, &configs[0], None).len()).sum();
+        let found: usize =
+            texts.iter().map(|text| scan(text, &configs[0], &mut Notes::dropped()).len()).sum();
         println!("{found} dates after {:?}", start.elapsed());
     }
     for row in rows {

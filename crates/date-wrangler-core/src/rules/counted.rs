@@ -696,12 +696,12 @@ fn numbered(holder: &Holder, n: i64, unit: Grain) -> Read {
         Holder::Period(period) => period,
         Holder::Year(week) => {
             let has = is_week_of(week.kind, n);
-            return Ok(has.then(|| Spec { index: Some(n), ..week.clone() }));
+            return Ok(has.then_some(Spec { index: Some(n), ..*week }));
         }
     };
     let (limit, name) = count_limit(unit, period);
     if (1..=limit).contains(&n) {
-        return Ok(Some(nth_unit(period.clone(), n, unit)));
+        return Ok(Some(nth_unit(*period, n, unit)));
     }
     Err(Error::value(if unit == Grain::Month && name == "a year" {
         format!("a year has twelve months, and no month {n}")
@@ -760,7 +760,7 @@ pub fn p_month_then_weeks(text: &str, cfg: &Config) -> Result<Option<Reading>> {
     if first.0 >= last.0 && SPAN_WORDS.is_in(&text[at..end]) {
         return Err(runs_back(Grain::Week, first.0, last.0));
     }
-    let specs = numbers.iter().map(|n| nth_unit(period.clone(), n.0, Grain::Week)).collect();
+    let specs = numbers.iter().map(|n| nth_unit(period, n.0, Grain::Week)).collect();
     Ok(Some(each_from_its_number(specs, &numbers, text, &WEEK_AGAIN)))
 }
 
@@ -813,14 +813,14 @@ pub fn p_week_span(text: &str, cfg: &Config) -> Result<Option<Parts>> {
             return Ok(None);
         }
         let Some(year) = fiscal_year_of_tail(tail, cfg)? else { return Ok(None) };
-        let one = nth_unit(year.clone(), first, Grain::Week);
+        let one = nth_unit(year, first, Grain::Week);
         return Ok(ends(one, nth_unit(year, last, Grain::Week)));
     }
     let of_year = week_of(tail, cfg, text)?;
     if !is_week_of(of_year.kind, last) {
         return Ok(None);
     }
-    let one = Spec { index: Some(first), ..of_year.clone() };
+    let one = Spec { index: Some(first), ..of_year };
     Ok(ends(one, Spec { index: Some(last), ..of_year }))
 }
 

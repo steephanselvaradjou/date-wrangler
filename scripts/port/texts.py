@@ -97,8 +97,57 @@ def aimed():
     ])()  # fmt: skip
 
 
+PERIODS = """Q1|Q3|Q4 2024|Q2 FY25|H1|H2 2025|March|June|December|January|Dec 2024|May|may|march|Mar 24|Nov
+2024|2025|1999|FY25|FY2024-25|last year|last month|last quarter|this month|next week|today|yesterday|tomorrow
+YTD|QTD|MTD|FYTD|last MTD|last QTD|prior YTD|YTD 2024|MTD March|week 1|week 12|weeks 3-5|W12|ISO week 5
+1 March|15 March 2025|March 15|10 January|31 December|29 February|2025-03-10|10/03/2025|the 15th|the 3rd
+Friday|last Friday|Monday 16 November|Friday 3 March|Tuesday|week 1 of March|the first week of June
+the first quarter|second half|last 3 months|past 2 weeks|3 months ago|2 weeks after 1 March|the week before
+the year before|the month after|same period last year|the same quarter last year|the year before the merger
+3 weeks after last month|day 3|M3|P6|the previous 2 years|summer|every Monday|10 days|noon|14:30
+2 business days after 24 December 2026|the last day of February|end of March|mid-June|early 2024|FY25 Q3
+two years earlier|a year earlier|first week|second week|weekend|this FY|next FY|Q1 last year|2 years ago
+CY2024|1st half of FY26|month 3 of FY25|week 53 of 2026|0001-01-05|9999-12-31|year 1|9999|in 25""".replace(
+    "\n", "|"
+).split("|")
+LINKS = """ to | to | - |-| – | and | and |, |, and | or | vs | versus | vs. | compared to | compared with | through
+ till | until | thru |/| & |; |. |\t|\n|: | up to | and then |, then | against | over | as | from | of | in | the
+ through to | up until |...| .. | — | (|) | plus | inclusive | , , | respectively, | to the | and the """.replace(
+    "\n", "|"
+).split("|")
+LEADS = """from |between |since |before |after |by |until |as of |on or before |on or after |no later than |up to
+from the |between the |the |in |during |for |sales in |aged |age |part |model |SKU |excluding |except |starting
+beginning |ending |week ending |prior to |not |every |about |around |within |over |the end of |the start of
+compare |report: |Dear |May |June Smith |in FY25: |2024: |FY25 |2024 - |last year's |this year's |=|>=|<|>
+earlier than |later than |no earlier than |half of |the rest of |all of |on |, |- |scythe |(""".replace(
+    "\n", "|"
+).split("|")
+TAILS = """||||| onwards| onward| and later| or earlier| and before| or later| inclusive| last year| 2024| 2025
+ of FY25| this year| in 2024| FY25|, 2024| (2024)| excluding weekends| on weekdays| only| except May| old| ago
+ respectively| each year| years old| people| was good.| sales| Smith| 24|.|?| so far| to date| and beyond| earlier
+ from today| after that| in total| of last year| next year| +|+| but not March| and up| UTC| 'til now""".replace(
+    "\n", "|"
+).split("|")
+
+
+def joined():
+    """Two to five periods joined, which is what the rules about more than one of them read."""
+    parts = [r.choice(["", "", r.choice(LEADS), r.choice(LEADS)])]
+    link = r.choice(LINKS)
+    for i in range(r.choice([1, 2, 2, 2, 2, 3, 3, 4, 5])):
+        if i:
+            parts.append(link if r.random() < 0.5 else r.choice(LINKS))
+            if r.random() < 0.1:
+                parts.append(r.choice(LEADS))
+        parts.append(r.choice(PERIODS))
+        if r.random() < 0.12:
+            parts.append(r.choice(TAILS))
+    parts.append(r.choice(TAILS))
+    return r.choice([str, str, str, str, str.title, str.upper])("".join(parts))
+
+
 def all_texts(count):
     texts = test_texts()
-    more = {r.choice([dated, ruled, aimed, aimed, lambda: changed(texts), lambda: changed(texts)])()
+    more = {r.choice([dated, ruled, aimed, joined, joined, joined, lambda: changed(texts), lambda: changed(texts)])()
             for _ in range(count)}  # fmt: skip
     return sorted({*texts, *more})
