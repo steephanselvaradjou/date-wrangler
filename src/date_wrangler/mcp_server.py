@@ -11,6 +11,7 @@ dates: ``pip install "date-wrangler[mcp]"``. Without it the command says so and 
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import sys
@@ -19,7 +20,6 @@ from typing import Any
 from . import __version__, tool
 
 try:
-    import anyio
     import mcp.types as types
     from mcp.server import Server, ServerRequestContext
     from mcp.server.stdio import stdio_server
@@ -128,7 +128,7 @@ def main() -> int:
         print(_INSTALL, file=sys.stderr)
         return 1
     try:
-        anyio.run(_serve)
+        asyncio.run(_serve())
     except KeyboardInterrupt:  # Ctrl+C when run by hand at a terminal: no traceback
         return 130
     return 0
