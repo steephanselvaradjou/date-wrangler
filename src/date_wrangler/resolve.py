@@ -423,6 +423,10 @@ def _resolve_named(spec: Spec, today: date, cfg: WranglerConfig) -> DateRange:
                 base = _slice_part(base, spec.part)
         if spec.nth_weekday is not None:
             base = _pick_weekday(base, *spec.nth_weekday)
+            if spec.whole_weekend and base.start is not None:
+                base = DateRange(
+                    base.start, base.start + timedelta(days=2), Grain.DAY, Basis.CALENDAR
+                )
         if spec.weekday_span is not None:
             base = _pick_weekdays(base, *spec.weekday_span)
         if spec.day_of_period is not None:

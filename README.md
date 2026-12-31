@@ -627,14 +627,14 @@ str(m.range)                   # '2012-01-01 .. 2013-12-31 (731 days)'
 | Part of a period | `first half of March`, `early 2024`, `mid March`, `end of Q1` |
 | Day in a period | `1st of next month`, `15th of March`, `the last day of the month`, `the last day of the fiscal year` |
 | Runs of days | `1-15 March`, `March 1-15, 2024`, `1st to 15th March`, `15-20 Mar-24`, `2024 March 15th-20th`, `between the 15th and the 20th of March 2024`, `15-20 June FY25`, and across months: `15 March 2024-20 April 2024`, `28 Dec - 3 Jan 2024`. Days listed, `15, 16 and 20 March 2024`, are each a date of their own |
-| Unit of a period | `the first week of April`, `first wk of April`, `the last week of March`, `the last 3 months of the year`, `last 3 mths of 2024`, `the last quarter of 2024`, `the last month of the fiscal year`, `the last quarter of this fiscal year`, `week 3 of January`, `weeks 3-5 of January`, `week 10 of Q1 2025`, `the 20th week of FY25`. A week of a period is seven days counted from its first day: `the 3rd week of January` is the 15th to the 21st, whatever day the week starts on |
+| Unit of a period | `the first week of April`, `last year's first 3 quarters`, `first 3 quarters 2025`, `FY25's last quarter`, `first wk of April`, `the last week of March`, `the last 3 months of the year`, `last 3 mths of 2024`, `the last quarter of 2024`, `the last month of the fiscal year`, `the last quarter of this fiscal year`, `week 3 of January`, `weeks 3-5 of January`, `week 10 of Q1 2025`, `the 20th week of FY25`. A week of a period is seven days counted from its first day: `the 3rd week of January` is the 15th to the 21st, whatever day the week starts on |
 | Deadlines | `by 31 March`, `on or before 31 March`, `no later than Friday`, `not before 1 April` |
 | Nth weekday | `first Monday of March`, `last Friday of the month`, `last Friday of month`, `3rd Thursday of November`, `the 3rd Thurs. of Nov.`; from the end, `the 2nd last Monday of June`, `second to last day of the month`, `the penultimate week of 2024` |
-| Week numbers | `week 42`, `2026-W42`, `CW42`, `KW 42`, `week 42 of 2026`, `2026 week 42`, `W42-2026`, `week no. 42`, `weeks 42-43 2026` |
+| Week numbers | `week 42`, `2026-W42`, `CW42`, `KW 42`, `week 42 of 2026`, `2026 week 42`, `W42-2026`, `week no. 42`, `weeks 42-43 2026`, `KW 42 and 44 of 2026` |
 | Fiscal weeks | `fiscal week 3`, `week 3 of FY25`, `FY25 week 3`, `fiscal weeks 3-5 FY25`, `week 3 to week 5 of FY25`, `weeks 3 and 5 of FY25` — counted from the fiscal year's first day, as `the 3rd week of FY25` is: 15 to 21 April 2024 with an April year |
 | Business days | `5 business days ago`, `next business day`, `last business day of the month`, `last 5 biz days`, `next workday` |
 | Same period back | `same quarter last year`, `same month of last year`, `same quarter LY`, `this time last year`, and on the fiscal calendar: `same quarter last FY` |
-| Weekend | `this weekend`, `next weekend`, `last weekend` |
+| Weekend | `this weekend`, `next weekend`, `last weekend`, `the first weekend of March`, `last weekend of June 2026`. The first weekend of a month begins on its first Saturday |
 | Period edges | `month end`, `EOM`, `E.O.M.`, `end-of-month`, `EOQ`, `end of the quarter`, `end of 1Q 2024`, `year start`, `last day of month`, `last workday of the month`, and of the fiscal year: `fiscal year end`, `FY end`, `FYE`, `fiscal year start`. With its year, a year's start is that year's: `year start 2024`, `fiscal year start 2024`, `2024 F.Y. start` |
 | Ahead | `in 3 days`, `2 weeks from now`, `in 3 months` — the period that far ahead: `in 2 weeks` is that week, `in 3 months` that month |
 | Counted from a day | `a week from today`, `2 weeks from tomorrow`, `3 months from today`, `a week from Friday`, `two weeks from next Monday`, `a week ago today`, `a year ago yesterday`, `3 days before tomorrow` — the one day the count lands on, as from a written date: `2 weeks from 15 March` |
@@ -769,7 +769,9 @@ own — one range for both would hold Q2, which nobody named — and so are `Q1 
 Q3`, `from March to June` and `between March and June` are spans, from the start of the
 first to the end of the last, wrapping a year if they invert; `between … and` is the one
 place `and` makes a span. A list may hold spans of its own — `Jan to Mar and Jul to Sep` is
-two — and a year written on one item reaches the others: `Q1 and Q3 2024`.
+two — and a year written on one item reaches the others: `Q1 and Q3 2024`. Where the list
+goes from a December to a January, or from a Q4 to a Q1, it goes on into the next year:
+`December and January 2027` is December 2026 and January 2027.
 
 ```python
 substitute("revenue Q1 and Q3")

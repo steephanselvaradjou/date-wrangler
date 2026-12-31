@@ -90,7 +90,7 @@ _AGE_BOUND = (
     rf"\s+{_UNIT}\s+(?:ago|back)"
 )
 _AGE_BOUND_RE = re.compile(
-    r"\s*(?P<limit>.*?(?:than|least|most|over|under))\s+(?P<ago>.+)$", re.IGNORECASE
+    r"\s*(?P<limit>(?!\s).*?(?:than|least|most|over|under))\s+(?P<ago>.+)$", re.IGNORECASE
 )
 
 
@@ -109,7 +109,7 @@ _OLDER_THAN = (
     rf"|(?:{_THAN}|at\s+(?:least|most)|over|under)\s+{_MANY}\s+{_UNIT}\s+old)"
 )
 _OLDER_THAN_RE = re.compile(
-    rf"\s*(?P<limit>.*?(?:than|least|most|over|under))\s+(?P<count>{_MANY}\s+{_UNIT})\b",
+    rf"\s*(?P<limit>(?!\s).*?(?:than|least|most|over|under))\s+(?P<count>{_MANY}\s+{_UNIT})\b",
     re.IGNORECASE,
 )
 

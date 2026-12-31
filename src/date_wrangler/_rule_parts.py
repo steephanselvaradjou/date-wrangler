@@ -37,6 +37,29 @@ _NUM = rf"(?:\d{{1,4}}|{COUNT_WORDS})"
 #: "1 quarter from Friday" is not Q1. REGRESSION: both were read as the period, and "from
 #: today" as a second answer, open-ended.
 _NOT_COUNTED_ON = r"(?!\s+(?:from|following|past)\s)"
+#: Not how many quarters or halves: "3 quarters" is three of them, as "3 months" is, where
+#: "3rd quarter" and "3 quarter 2025" are the third. But the 2 of "1 and 2 quarters of 2025"
+#: is a number in a list. REGRESSION: "sales fell 3 quarters in a row" was the third quarter.
+_NOT_HOW_MANY = (
+    "(?:"
+    + "|".join(
+        rf"(?<={number}{join})"
+        for number, joins in (
+            (r"\b[1-3]", (" and ", " & ", ", ", ", and ")),
+            (r"\b(?:q[1-3]|h1)", (" and ", " & ", ", and ")),
+            (r"\b(?:1st|2nd|3rd)", (" and ", " & ", ", ", ", and ")),
+        )
+        for join in joins
+    )
+    + r"|(?!\d{1,2}\s*(?:quarters|qtrs|halves)\b))"
+)
+#: Words a year goes with, before a period it may not be the year of. "vs last year Q1" is last
+#: year's where nothing follows it; "compared to last year Q1 showed growth" is about this
+#: year's Q1, as is every such sentence, so only `_ENDS_THERE` tells them apart.
+_GO_WITH_A_YEAR = (
+    "to", "with", "vs", "versus", "than", "over", "from", "against", "on", "like", "unlike",
+    "since", "until", "till", "before", "after", "by",
+)  # fmt: skip
 #: A count where "a couple of" may stand for one: "a couple of weeks ago", "the last couple
 #: of months", "in a couple of days". Only in those rules -- see vocab.COUPLE.
 _COUNT = rf"(?:{_NUM}|(?:a\s+)?couple\s+of)"
@@ -115,7 +138,10 @@ _BARE_YEAR = r"(?:19|20|21)\d{2}"
 _LISTED_ALONE = (
     r"(?=\s*(?:$|[\n\r;)\]?!]|[.,](?!\d))|\s+(?:vs|versus|v/s|against|compared)\b)"
 )
-#: The same, or before words that cannot be counted: "by", "was", "sales".
+#: The same, or before a note on it or the end of a span: "vs last year Q1 (audited)", "from
+#: last year Q1 to this year Q1".
+_ENDS_THERE = rf"(?:{_LISTED_ALONE}|(?=\s*[:(]|\s+to\s))"
+#: As `_LISTED_ALONE`, or before words that cannot be counted: "by", "was", "sales".
 _COUNTS_NOTHING = (
     rf"(?:{_LISTED_ALONE}|(?=\s*(?:[(:|&]|/(?!\d))|\s+[-\u2013]\s"
     r"|\s+(?:and|or|by|for|with|than|to|through|until|till|onwards?|as|in|on|at|across|from"

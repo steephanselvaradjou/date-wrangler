@@ -100,8 +100,9 @@ _COMPILED: list[re.Pattern[str] | None] = [None] * len(_PATTERN_RULES)
 _ORDER: dict[str, int] = {rule.name: k for k, rule in enumerate(RULES)}
 _RULES_BY_NAME: dict[str, Rule] = {rule.name: rule for rule in RULES}
 
-#: Every place a word starts or ends: each rule opens with \b, so it can match only there.
-_BOUNDARY = re.compile(r"\b")
+#: Every place a rule can open: each begins with \b, so where a word starts, or where one
+#: ends if an apostrophe follows, "FY'24"; beyond ASCII, wherever a word starts or ends.
+_BOUNDARY = re.compile(r"\b(?=[\w'\x80-\U0010ffff])")
 #: A character beyond ASCII, as the tables of openings know it: "\u00a0" is a SPACE.
 DIGIT, SPACE, OTHER = "\x80", "\x81", "\x82"
 _BLANKS = "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f "

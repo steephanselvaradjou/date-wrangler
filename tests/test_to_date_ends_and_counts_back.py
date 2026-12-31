@@ -226,7 +226,7 @@ def test_a_month_to_date_keeps_a_plain_year_on_a_fiscal_basis(text, start, end):
         ("FYTD March 12 deals", ["FYTD", "March 12"]),
         ("YTD through March 12 million", ["YTD through March"]),
         ("YTD through March 25 percent", ["YTD through March"]),
-        ("YTD through March 2 qtrs", ["YTD through March", "2 qtrs"]),
+        ("YTD through March 2 qtrs", ["YTD through March"]),
         ("YTD through March 3rd party sales", ["YTD through March"]),
         ("YTD through March 3/4", ["YTD through March"]),
         ("YTD March 3 and 4 sales", ["YTD March"]),

@@ -14,6 +14,8 @@ import re
 from collections.abc import Callable, Iterator
 from datetime import date, datetime, tzinfo
 
+from ._beside import _months_with_a_year_beside, _weeks_beside_months
+
 # A name imported "as" itself is kept importable from here, as it was before this
 # module was split: the tests and the package's other modules import it from here.
 from ._connectors import _WEAK_RULES, Diagnostic, _looks_like_a_person, _Raw as _Raw
@@ -130,9 +132,8 @@ def parse(
     body = norm.text
 
     mark = len(diagnostics) if diagnostics is not None else 0
-    raws = _join_one_date(
-        _ordinal_lists(_scan(body, config, diagnostics), body, config), body, config
-    )
+    raws = _weeks_beside_months(_scan(body, config, diagnostics), body, config)
+    raws = _join_one_date(_ordinal_lists(raws, body, config), body, config)
     if not raws:
         _diagnostics_to_original(diagnostics, mark, norm)
         return []
@@ -211,6 +212,7 @@ def parse(
         for idx, raw in enumerate(raws)
         if raws_ok[idx] and _passes_strictness(raw, body, config, *chain_of[idx])
     }
+    kept = _months_with_a_year_beside(raws, links, body, config, kept, raws_ok)
     # A weak date inside a span, between two dates that stand -- the March of "Q1 to March
     # to Q3" -- is no more on its own than the span is. REGRESSION (found by Hypothesis):
     # dropped for want of a cue, or by strict mode, it cut the span in two, and strictness

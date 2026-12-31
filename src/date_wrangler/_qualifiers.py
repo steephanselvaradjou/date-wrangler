@@ -245,6 +245,18 @@ _SOME_DAYS_BEFORE = re.compile(
     re.IGNORECASE,
 )
 _SOME_DAYS_AFTER = re.compile(rf"(?:'s)?\s+(?:on\s+)?{_SOME_DAYS}\b", re.IGNORECASE)
+#: "3 quarters of 2025", "last year 3 quarters": some of the year, and it does not say which.
+_SOME_QUARTERS = r"\b\d{1,2}\s*(?:quarters|qtrs|halves)"
+_SOME_QUARTERS_BEFORE = re.compile(
+    rf"{_SOME_QUARTERS}\s(?:(?:in|of|during)\s)?(?:the\s)?$", re.IGNORECASE
+)
+_SOME_QUARTERS_AFTER = re.compile(rf"(?:'s)?\s+{_SOME_QUARTERS}\b", re.IGNORECASE)
+_A_YEAR = r"(?:(?:19|20)\d{2}(?:[-/]\d{2,4})?|(?:\w+\s+){0,3}year|(?:\w+\s+)?[fc]\.?y\.?[\s'\d/-]*)"
+#: Or a bound the count is measured to, "3 quarters up to March 2025".
+_OPENS_WITH_A_YEAR = re.compile(
+    rf"(?:{_A_YEAR}|up\s+to|through|thru|until|till)(?!\w)", re.IGNORECASE
+)
+_ENDS_WITH_A_YEAR = re.compile(rf"\b{_A_YEAR}$", re.IGNORECASE)
 #: "3 weeks after last month", "5 business days from March 2026": moved by a count that
 #: could not be put on it.
 _COUNT_BEFORE = re.compile(
@@ -345,12 +357,20 @@ def unread_beside(
     """
     bounded = _IS_BOUNDED.match(match) is not None
     found = _SOME_DAYS_BEFORE.search(lead) or _COUNT_BEFORE.search(before)
-    if found is None and _IS_A_COUNT.match(match):
+    # What stands beside the match is looked at first where it settles it: most often there
+    # is nothing, and looking there is quicker than reading the match.
+    if found is None:
+        quarters = _SOME_QUARTERS_BEFORE.search(before)
+        found = quarters if quarters is not None and _OPENS_WITH_A_YEAR.match(match) else None
+    if found is None:
+        quarters = _SOME_QUARTERS_AFTER.match(after)
+        found = quarters if quarters is not None and _ENDS_WITH_A_YEAR.search(match) else None
+    if found is None and before and _IS_A_COUNT.match(match):
         found = _LIMIT_BEFORE.search(before) or _FIRST_OF_TWO.search(before)
         if found is None:
             stretch = _A_STRETCH_BEFORE if _A_STRETCH.match(match) else _WITHIN_BEFORE
             found = stretch.search(before)
-    if found is None and _IS_A_LIMIT.match(match):
+    if found is None and before and _IS_A_LIMIT.match(match):
         found = _NOT_BEFORE.search(before)
     if found is None and not bounded:
         found = _LEFT_OUT_BEFORE.search(lead)
@@ -369,9 +389,10 @@ def unread_beside(
         found = _THEN_A_DATE.match(after)
     if found is None and _A_WINDOW.match(match):
         found = (_WINDOW_FROM_A_DATE if then_a_date else _WINDOW_FROM).match(after)
-    if found is None and _LAST_ONE.match(match):
-        found = _BUT_ONE_AFTER.match(after)
-    if found is None and _ENDS_BUT_ONE.search(match):
+    if found is None:
+        but_one = _BUT_ONE_AFTER.match(after)
+        found = but_one if but_one is not None and _LAST_ONE.match(match) else None
+    if found is None and before and _ENDS_BUT_ONE.search(match):
         found = _ALL_OF_THEM.search(before)
     return None if found is None else found.group(0).strip(" ,(")
 

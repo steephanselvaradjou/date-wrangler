@@ -24,6 +24,7 @@ from ._connectors import (
 )
 from ._prefilter import _ORDER, _RULES_BY_NAME, _lowered, _next_rule
 from ._qualifiers import REACH, leaves_some_out
+from ._rule_parts import _ENDS_THERE, _GO_WITH_A_YEAR, _MARKED_YEAR, _REL_YEAR
 from ._rules_relative import _NTH_STRICT
 from .config import WeekNumbering, WranglerConfig
 from .rules import Rule
@@ -92,7 +93,7 @@ def _scan(text: str, cfg: WranglerConfig, diags: list[Diagnostic] | None) -> lis
 #: A unit or weekday an ordinal counts: what follows the "3rd" of "3rd weeks of January".
 _COUNTED_UNIT = (
     r"(?:days?|weeks?|wks?|fortnights?|months?|mths?|mnths?|quarters?|qtrs?|halves|halfs?"
-    rf"|{alt(WEEKDAY_NAMES)}s?)"
+    rf"|weekends?|wknds?|{alt(WEEKDAY_NAMES)}s?)"
 )
 #: A match that opens with an ordinal and its unit: "3rd weeks of January", "the second
 #: quarter of 2024", "last Mondays of March". The ordinal's place, and what follows it.
@@ -225,7 +226,7 @@ def _reading(rule: Rule, fragment: str, cfg: WranglerConfig) -> _Reading:
 #: "ISO week 10", "ISO 8601 week 10": said just before the match, which opens at "week".
 _SAYS_ISO = re.compile(r"\biso(?:[\s-]*8601)?[\s-]+$", re.IGNORECASE)
 #: "week 10 (ISO)", "week 10 ISO" and no more; "week 10 ISO 27001 audit" is not one.
-_THEN_ISO = re.compile(r"\s*\(?\s*iso(?:[\s-]*8601)?\s*(?:[).,;:?!]|$)", re.IGNORECASE)
+_THEN_ISO = re.compile(r"\s*(?:\(\s*)?iso(?:[\s-]*8601)?\s*(?:[).,;:?!]|$)", re.IGNORECASE)
 
 
 def _as_iso(spec: Spec) -> Spec:
@@ -336,7 +337,7 @@ def _passes_strictness(
 #: Between a period and the year that is its own: "June, 2013", "Q1, 2024".
 _COMMA_GAP = re.compile(r"^\s*,\s*$")
 #: Between a weekday and the date it names: "Friday, 15 March", "Friday 15 March".
-_WEEKDAY_GAP = re.compile(r"^\s*,?\s*$")
+_WEEKDAY_GAP = re.compile(r"^\s*(?:,\s*)?$")
 #: Before "till date", "to present": "01/06/2018 to till date", "10th June 2018-to till date".
 _TILL_GAP = re.compile(r"^\s*(?:onwards\s+)?(?:-\s*)?(?:to\s*)?$", re.IGNORECASE)
 #: Between a count and the date it counts from: "3 days before 15 March", "prior to",
@@ -495,9 +496,15 @@ _BLANKS = re.compile(r"^[ \t]+$")
 _THEN_YEARS_AGO = re.compile(r"^[ \t]+(?:of[ \t]+)?$", re.IGNORECASE)
 #: Before "last year Q1", words that take the year alone: "compared to last year Q1 is up",
 #: "in the past year Q1 was our best".
-_TAKES_THE_YEAR = re.compile(
-    r"\b(?:the|to|with|vs\.?|versus|than|over|from|against|on|unlike|like|since|until|till|"
-    r"before|after|by)\s+$",
+_TAKES_THE_YEAR = re.compile(rf"\b(?:{'|'.join(_GO_WITH_A_YEAR)}|vs\.)\s+$", re.IGNORECASE)
+_AFTER_THE = re.compile(r"\bthe\s+$", re.IGNORECASE)
+_NOTHING_NEXT = re.compile(_ENDS_THERE, re.IGNORECASE)
+#: Before "last year Q1 sales", the same kind of period set against it: "this year Q1 vs".
+_A_QUARTER = r"(?:q\s*[1-4]|[1-4]\s*q|h\s*[12]|[12]\s*h|(?:1st|2nd|3rd|4th)\s+(?:quarter|half))"
+_SET_AGAINST = re.compile(
+    rf"\b(?:(?:{_REL_YEAR}|{_MARKED_YEAR}|(?:19|20)\d{{2}})(?:'s)?\s+{_A_QUARTER}"
+    rf"|{_A_QUARTER}\s+(?:of\s+)?(?:{_REL_YEAR}|{_MARKED_YEAR}|(?:19|20)\d{{2}}))"
+    r"(?:\s+[a-z]+){0,3}\s+(?:vs\.?|versus|against|over|than|to|with)\s+$",
     re.IGNORECASE,
 )
 _THE_OR_PAST = re.compile(r"(?:the|past)\b", re.IGNORECASE)
@@ -530,7 +537,12 @@ def _with_a_year_from_now(prev: _Raw, raw: _Raw, gap: str, text: str) -> _Raw | 
                 and raw.spec.kind in (Kind.ABS_QUARTER, Kind.ABS_HALF)
                 and _takes_a_year(raw.spec)
                 and not _THE_OR_PAST.match(text, prev.start)
-                and not _TAKES_THE_YEAR.search(text[max(0, prev.start - 16) : prev.start])
+                and not _AFTER_THE.search(text[max(0, prev.start - 16) : prev.start])
+                and not (
+                    _TAKES_THE_YEAR.search(text[max(0, prev.start - 16) : prev.start])
+                    and not _NOTHING_NEXT.match(text, raw.end)
+                    and not _SET_AGAINST.search(text[max(0, prev.start - 60) : prev.start])
+                )
             )
         if not joins:
             return None

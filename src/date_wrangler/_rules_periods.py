@@ -494,7 +494,10 @@ _NEXT_DAY = (
 )
 _MONTH_JOINED_YEAR = (
     rf"\.?(?:[-/.]?(?:\d{{4}}|\d{{2}}(?![-/.\s]*(?:of\s+)?{_MONTH}\b))(?!\d)"
-    rf"|\s+\d{{2}}(?=\s*(?:[,.;:!?)]|$)|{_NEXT_DAY})|\s*,\s*\d{{2}}(?={_NEXT_DAY}))"
+    rf"|\s+\d{{2}}(?=\s*(?:[,.;:!?)]|$)|{_NEXT_DAY})"
+    # After a comma, only where the next date has its year so too: in "15 of March, 20-22 of
+    # April" the 20 is a day.
+    rf"|\s*,\s*\d{{2}}(?={_NEXT_DAY}\s*,?\s*\d{{2}}(?!\w)))"
 )
 #: The fiscal or calendar year with nothing to say which -- "the fiscal year", "the
 #: financial quarter", "the FY" -- as a period something is taken from: the one in
@@ -545,6 +548,8 @@ def _target_spec(tail: str, cfg: WranglerConfig) -> Spec | None:
     if re.fullmatch(_DECADE, tail, re.IGNORECASE):
         return _p_decade(tail, cfg)  # "the early 1990s", "mid-1990s"
     tail = re.sub(r"^the\s+", "", tail, flags=re.IGNORECASE)  # "the 1st of the next month"
+    if re.fullmatch(_YEAR_THEN_LABEL, tail, re.IGNORECASE):
+        return _target_spec(" ".join(reversed(tail.split(None, 1))), cfg)
     if re.fullmatch(_NUMERIC_MONTH, tail):
         return _p_numeric_month(tail, cfg)  # "the end of 2024-03"
     dashed = re.fullmatch(
@@ -647,14 +652,26 @@ _ENDING_TARGET = (
     rf"(?:the\s+)?(?:half[\s-]?years?|{_FY_WORD}|{_CY_WORD}|{_UNIT})(?:\s+period)?"
     rf"(?:\s+|-)end(?:ing|ed)\s+{_ENDING_AT}"
 )
+#: "Jun-25" and "Jun25", where the digits are joined to the month. After a space, or before
+#: a year, they are a day: "the last week of March 31", "the first week of June-25, 2027".
+_DASHED_YEAR = r"[-/]?\d{2}(?!\w|[-/.:]\d|,?\s*(?:19|20)\d{2}\b)"
+#: "the first week of 2027 March", "the first weekend of 2027 Q2"; not "the first week of
+#: 2027 may slip". REGRESSION: the first was the first week of January.
+_YEAR_THEN_LABEL = (
+    rf"(?:19|20)\d{{2}}\s+(?:(?!may\s+[a-z]){_MONTH}|q[1-4]|h[12])(?![\w'])(?!\s+\d)"
+)
 _NTH_TARGET = (
-    rf"(?:{_ENDING_TARGET}|{_MONTH}{_YEAR_SUFFIX}|{_QWORD}\s*[1-4](?!\d){_YEAR_SUFFIX}"
-    rf"|h\s*[12](?!\d){_YEAR_SUFFIX}|{_NUMERIC_MONTH}|(?:{_THE_YEAR})?{_YEAR}(?![-/.]\d)"
+    rf"(?:{_ENDING_TARGET}|{_MONTH}(?:{_DASHED_YEAR}|{_YEAR_SUFFIX})|{_QWORD}\s*[1-4](?!\d){_YEAR_SUFFIX}"
+    rf"|h\s*[12](?!\d){_YEAR_SUFFIX}|{_NUMERIC_MONTH}|{_YEAR_THEN_LABEL}"
+    rf"|(?:{_THE_YEAR})?{_YEAR}(?![-/.]\d)"
     rf"|(?:the\s+)?(?:{_DIRWORD}|this|current)\s+(?:{_BASIS_WORD}\s+)?{_UNIT}|the\s+{_UNIT}"
     rf"|{_NAMED_BASIS_UNIT}"
     # A single unit needs no article: "last day of month". REGRESSION: it fell through to
     # "last day" -- yesterday. Plurals still do: "the first Monday in months" is not a date.
-    r"|(?:month|mth|quarter|qtr|year|yr|week|wk)(?![a-z]))"
+    # Nor one that is numbered, "the first weekend of week 32", which "last day of month 5 PM"
+    # and "month" with "2. Send invoices" on the next line are not.
+    r"|(?:month|mth|quarter|qtr|year|yr|week|wk)(?![a-z]|[ \t]+\d{1,2}[ \t]*"
+    r"(?:$|[\r\n,;)(\[?!]|[.:](?!\d)|-[ \t]|(?:of|in|is|was)\b|(?:19|20)\d{2}\b)))"
 )
 #: Not the head of a period named by where it ends: in "week 3 of the half year ending June
 #: 2024" the period is not "the half", nor in "week 12 of FY ending March 2025" "FY".

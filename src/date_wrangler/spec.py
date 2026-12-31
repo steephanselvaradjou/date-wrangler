@@ -82,6 +82,9 @@ class Spec:
     #: follows the same convention as ``day_of_period``, so "last Friday of the month" is
     #: ``(-1, 4)``.
     nth_weekday: tuple[int, int] | None = None
+    #: The Saturday picked by ``nth_weekday`` and the Sunday after it: "the first weekend of
+    #: March".
+    whole_weekend: bool = False
     #: Count working days rather than calendar days: "5 business days ago". Weekend and
     #: holidays come from configuration.
     business: bool = False

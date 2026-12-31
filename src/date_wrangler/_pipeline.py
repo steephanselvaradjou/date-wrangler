@@ -323,6 +323,7 @@ def _flag_unread_qualifiers(
     )
     for idx, m in enumerate(matches):
         lo, hi = m.span
+        said = norm.original[lo:hi]
         after = norm.original[hi : hi + 24]
         prev_end = spans[idx - 1][1] if idx else 0
         before = norm.original[max(prev_end, lo - 24) : lo]
@@ -330,28 +331,34 @@ def _flag_unread_qualifiers(
         if dropped is None and norm.original[hi - 4 : hi].isdigit():
             # "Q3 2024-25": the second year of a split year, left behind.
             dropped = _SPLIT_YEAR_TAIL.match(after)
-        if dropped is None and _NTH_LEAD.match(norm.original[lo:hi]):
-            dropped = _NTH_TAIL.match(after)
-        if dropped is None and _ENDS_IN_WEEKDAY.search(norm.original[lo:hi]):
-            dropped = _WEEKDAY_THEN_WEEK.match(after) or _WEEKS_ON.search(before)
-        if dropped is None and _ENDS_IN_LAST_TO_DATE.match(norm.original[lo:hi]):
+        # In each of these the words beside the match are looked at first: most often there
+        # are none, and they are read much sooner than the match is.
+        if dropped is None:
+            tail = _NTH_TAIL.match(after)
+            dropped = tail if tail is not None and _NTH_LEAD.match(said) else None
+        if dropped is None:
+            weeks = _WEEKDAY_THEN_WEEK.match(after) or _WEEKS_ON.search(before)
+            dropped = weeks if weeks is not None and _ENDS_IN_WEEKDAY.search(said) else None
+        if dropped is None:
             read_next = idx + 1 < len(spans) and spans[idx + 1][0] < hi + 24
-            dropped = None if read_next else _THEN_A_MONTH.match(after)
-        if dropped is None and _ENDS_IN_MONTH_TO_DATE.search(norm.original[lo:hi]):
-            dropped = _THEN_A_YEAR.match(after)
+            month = None if read_next else _THEN_A_MONTH.match(after)
+            dropped = month if month is not None and _ENDS_IN_LAST_TO_DATE.match(said) else None
+        year = _THEN_A_YEAR.match(after) if dropped is None else None
+        if year is not None and _ENDS_IN_MONTH_TO_DATE.search(said):
+            dropped = year
             # Unless the number opens a date of its own: "March YTD 2024 Q1". The year read
             # by itself is still one that may be this month's.
-            if dropped is not None and idx + 1 < len(spans):
+            if idx + 1 < len(spans):
                 opens, ends = spans[idx + 1]
-                if opens < hi + dropped.end() < ends:
+                if opens < hi + year.end() < ends:
                     dropped = None
-        if dropped is None and norm.original[lo:hi].lower().startswith("last "):
+        if dropped is None and said.lower().startswith("last "):
             dropped = _ORDINAL_THEN.search(before)
         if dropped is None:
             # "the quarter of <something not read as a month>": a bigger period that holds
             # the date. "the month of March" is March, so only a coarser unit counts.
-            tail = before.rstrip().lower()
-            unit = _UNIT_OF.search(before) if tail.endswith(("of", "the", "ing")) else None
+            ends_in = before.rstrip().lower()
+            unit = _UNIT_OF.search(before) if ends_in.endswith(("of", "the", "ing")) else None
             if unit is not None and grain_rank(Grain(unit.group(1).lower())) > grain_rank(
                 m.range.grain
             ):
@@ -362,7 +369,7 @@ def _flag_unread_qualifiers(
         words = dropped.group(0).strip() if dropped is not None else None
         if words is None:
             words = unread_beside(
-                norm.original[lo:hi],
+                said,
                 between[-REACH:],
                 norm.original[hi : hi + REACH],
                 lead=lead,
@@ -533,6 +540,23 @@ def _so_far(
     return replace(to_date, end=end), replace(month, end=end)
 
 
+#: How many days on a week of the next year may end a span after a dash.
+_FARTHEST_WEEK = 183
+_WEEKS = (Kind.ISO_WEEK, Kind.NUMBERED_WEEK)
+
+
+def _is_a_far_week(a: Spec, b: Spec, gap: str, days: int) -> bool:
+    """Whether the dash in "1 March 2027 - week 1 kickoff" only sets the words apart: not in
+    "November 2027 - week 3", "week 30 - week 4" or "1 March 2027 to week 1". REGRESSION:
+    the first ran to January 2028."""
+    return (
+        b.kind in _WEEKS
+        and a.kind not in _WEEKS
+        and days > _FARTHEST_WEEK
+        and gap.strip() in ("-", "\u2013", "\u2014")
+    )
+
+
 def _no_such_end(a: Spec, b: Spec) -> bool:
     """Whether ``b`` may not move a year to make a span: "last MTD to March", asked in June,
     is not last month to a March to come. "last QTD to May" runs forward as it stands."""
@@ -649,6 +673,8 @@ def _merge(
             except UnresolvableSpec:
                 retried = None
             if retried is not None and retried.end is not None and retried.end > near:
+                if _is_a_far_week(sa, sb, body[a.end : b.start], (retried.end - near).days):
+                    return None  # two dates, and nothing wrong with either
                 rb = retried
         elif begun is None and not names_another_year(a.spec) and not _no_such_end(sa, sb):
             retried = _a_year_back(sa, day, cfg)

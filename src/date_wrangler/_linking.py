@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 from calendar import monthrange
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 
 from ._connectors import (
     _ARTICLE,
@@ -38,7 +38,7 @@ from ._connectors import (
 from ._rule_parts import _pivot_year
 from .config import WranglerConfig
 from .spec import Kind, Part, Spec
-from .types import Grain, Mod
+from .types import Basis, Grain, Mod
 from .vocab import (
     MONTH_NAMES,
     UNIT_SCALE,
@@ -61,7 +61,9 @@ def _link_kinds(raws: list[_Raw], text: str) -> list[str | None]:
         # a slash or a list, so the longer patterns need not be tried.
         strong = _STRONG_LINK.match(gap) is not None
         weak = not strong and _WEAK_LINK.match(gap) is not None
-        if a.rule == b.rule == "split_year" and gap.strip() in ("-", "/"):
+        if strong and _is_a_bullet(text, a, b):
+            links.append(None)
+        elif a.rule == b.rule == "split_year" and gap.strip() in ("-", "/"):
             links.append("range")  # "2024-25" on a calendar basis: 2024 to 2025
         elif strong or weak:
             lead = _lead(text, a.start)
@@ -87,6 +89,50 @@ def _link_kinds(raws: list[_Raw], text: str) -> list[str | None]:
         else:
             links.append(None)
     return _settle_led_links(links)
+
+
+#: A dash that opens a line, "March 2027" and then "- week 1: design".
+_DASH_OPENS_A_LINE = re.compile(r"[^\S\n]*\n\s*[-\u2013\u2014][ \t]+")
+_A_BLANK_LINE = re.compile(r"\n[ \t]*\n")
+_OPENS_WITH_A_BULLET = re.compile(r"[ \t]*[-*\u2022\u2013\u2014][ \t]")
+_MORE_ON_THE_LINE = re.compile(r"[ \t]*(?:[.,;:)][ \t]*)?[^\s.,;:)]")
+_A_NOTE_ON_IT = re.compile(r"[ \t]*(?::|[-\u2013\u2014][ \t])")
+
+
+def _is_a_week(spec: Spec) -> bool:
+    """A week of a year, or of a month."""
+    in_a_period = spec.sub_period is not None and spec.sub_period[2] is Grain.WEEK
+    return in_a_period or spec.kind in (Kind.ISO_WEEK, Kind.NUMBERED_WEEK)
+
+
+def _is_a_bullet(text: str, a: _Raw, b: _Raw) -> bool:
+    """Whether the dash between two dates opens an item of a list, rather than joining them.
+
+    A span may be broken before its dash -- "1 March 2027\\n- 5 March 2027 only" is one --
+    so something must show a list: a blank line, a note on the date, "- 5 March: party",
+    another bullet on the line before or after, or a day or a week under a whole month.
+    REGRESSION: "March 2027\\n- week 1: design" ran from
+    March 2027 to January 2028.
+    """
+    gap = text[a.end : b.start]
+    if "\n" not in gap or not _DASH_OPENS_A_LINE.fullmatch(gap):
+        return False
+    if _FROM_PREFIX.search(text[max(0, a.start - 12) : a.start]) is not None:
+        return False
+    line = text.rfind("\n", 0, a.start) + 1
+    after = text.find("\n", b.end)
+    return (
+        _A_BLANK_LINE.search(gap) is not None
+        or _A_NOTE_ON_IT.match(text, b.end) is not None
+        or (_is_a_week(b.spec) and not _is_a_week(a.spec))
+        or (
+            a.spec.kind in _DAYLESS
+            and b.spec.kind not in _DAYLESS
+            and _MORE_ON_THE_LINE.match(text, b.end) is not None
+        )
+        or _OPENS_WITH_A_BULLET.match(text, line) is not None
+        or (after >= 0 and _OPENS_WITH_A_BULLET.match(text, after + 1) is not None)
+    )
 
 
 #: A bare "to" between two periods, which after "compare" may be the comparison itself.
@@ -222,16 +268,109 @@ def _propagate_year(raws: list[_Raw], links: list[str | None], text: str) -> Non
     _years_from_the_one_named(raws, links, text)
     if "and" not in links and "list" not in links and "compare" not in links:
         return
+    written = [names_a_year(raw.spec) for raw in raws]
     _share_a_year_from_now(raws, links, text)
     links = _pairs_apart(raws, links)
     own = _spans_with_a_year(raws, links)
     for lo, hi in _runs(links, lambda k: k is not None and k != "compare"):
         if any(k in ("and", "list") for k in links[lo:hi]):
-            _share_year(raws[lo : hi + 1], links[lo:hi], own)
+            _share_year(raws[lo : hi + 1], links[lo:hi], own, text)
     for lo, hi in _runs(links, lambda k: k is not None):
         if "compare" in links[lo:hi]:
             alike = _alike_but_for_the_year(raws, links, lo, hi)
-            _share_year(raws[lo : hi + 1], links[lo:hi], own | alike)
+            _share_year(raws[lo : hi + 1], links[lo:hi], own | alike, text)
+    _over_the_turn_of_the_year(raws, links, text, written)
+
+
+def _over_the_turn_of_the_year(
+    raws: list[_Raw], links: Sequence[str | None], text: str, written: list[bool]
+) -> None:
+    """Where a list goes from a December straight to a January, or from a fourth quarter to a
+    first, put the two in two years: "December and January 2027" is December 2026, and
+    "December 2026 and January" January 2027. With each goes what runs up to it or on from it in
+    order: "Oct, Dec and Jan 2027", "24, 25 December and 1 January 2027", "Oct to Dec 2026 and
+    Jan to Mar".
+
+    Not over a "vs", which may set two ends of one year against each other, nor where both have
+    their year ``written``, nor in "Q4 and Q1 this year", which says that both are. A fiscal
+    year's December and January follow each other as they stand. REGRESSION: "December and
+    January 2027" was December 2027, after the January, and "December 2026 and January" the
+    January before it.
+    """
+    joined = [
+        link == "range" or _is_listed(raws, links, text, k) for k, link in enumerate(links)
+    ]
+    places = [_place_in_year(raw.spec) for raw in raws]
+    turns = [
+        k for k, link in enumerate(links)
+        if joined[k] and link != "range" and (places[k], places[k + 1]) in _YEAR_TURNS
+    ]  # fmt: skip
+    if not turns:
+        return
+    # Whether a period with its year is written further on in the list, or before: not a year
+    # by itself, which is all the list's, "In 2027, December and January were slow".
+    later = [False] * len(raws)
+    for k in range(len(links) - 1, -1, -1):
+        later[k] = joined[k] and (places[k + 1] is not None if written[k + 1] else later[k + 1])
+    earlier = [written[k] and places[k] is not None for k in range(len(raws))]
+    for k in range(1, len(raws)):
+        earlier[k] = earlier[k] or (not written[k] and joined[k - 1] and earlier[k - 1])
+
+    def carry(at: int, step: int, year: Spec) -> None:
+        """Give ``year`` to the period at ``at`` and those that run on from it."""
+        while not written[at]:
+            if names_a_year(raws[at].spec):
+                raws[at].spec = raws[at].spec.with_(year=year.year, year_offset=year.year_offset)
+            elif not (at < len(links) and links[at] == "range"):
+                return
+            link = min(at, at + step)
+            if not 0 <= link < len(links) or not joined[link]:
+                return
+            first, second = places[link], places[link + 1]
+            if first is None or second is None or first[0] != second[0]:
+                return
+            if second[1] < first[1]:
+                return
+            at += step
+
+    for k in reversed(turns):
+        if later[k] and not written[k]:
+            # A span's year stands at its end, "Jan to Mar 2027", until its two ends are read.
+            said = k + 1
+            while not names_a_year(raws[said].spec) and links[said : said + 1] == ["range"]:
+                said += 1
+            if names_another_year(raws[said].spec):
+                carry(k, -1, _years_on(raws[said].spec, -1))
+    for k in turns:
+        if earlier[k] and not later[k] and names_another_year(raws[k].spec):
+            carry(k + 1, 1, _years_on(raws[k].spec, 1))
+
+
+#: Where one year's list goes on into the next: from the last month or quarter to the first.
+_YEAR_TURNS = ((("month", 12), ("month", 1)), (("quarter", 4), ("quarter", 1)))
+
+
+def _place_in_year(spec: Spec) -> tuple[str, int] | None:
+    if spec.kind in (Kind.ABS_MONTH, Kind.ABS_DAY) and spec.basis is not Basis.FISCAL:
+        return None if spec.month is None else ("month", spec.month)
+    if spec.kind is Kind.ABS_QUARTER and spec.index is not None:
+        return "quarter", spec.index
+    return None
+
+
+def _years_on(spec: Spec, years: int) -> Spec:
+    if spec.year is not None:
+        return spec.with_(year=spec.year + years)
+    return spec.with_(year_offset=(spec.year_offset or 0) + years)
+
+
+def _is_listed(raws: list[_Raw], links: Sequence[str | None], text: str, k: int) -> bool:
+    """Whether what follows ``raws[k]`` is the next of a list: after a comma or "and", even
+    in "compare Q1 and Q2 last year"."""
+    return links[k] in ("and", "list") or (
+        links[k] == "compare"
+        and _WEAK_LINK.match(text[raws[k].end : raws[k + 1].start]) is not None
+    )
 
 
 def names_a_year(spec: Spec) -> bool:
@@ -288,12 +427,6 @@ def _share_a_year_from_now(raws: list[_Raw], links: list[str | None], text: str)
     last year" -- though "compare Q1 and Q2 last year" is a list. Nor to a list that names the
     same period twice, which is this year's and last year's: "Q1 and Q1 last year".
     """
-    def listed(k: int) -> bool:
-        return links[k] in ("and", "list") or (
-            links[k] == "compare"
-            and _WEAK_LINK.match(text[raws[k].end : raws[k + 1].start]) is not None
-        )
-
     given = [(i, r) for i, r in enumerate(raws) if r.spec.year_offset is not None]
     for i, source in given:
         if source.spec.is_relative:
@@ -303,7 +436,7 @@ def _share_a_year_from_now(raws: list[_Raw], links: list[str | None], text: str)
         k = i
         while 0 <= k + step < len(raws):
             link = min(k, k + step)
-            if links[link] != "range" and not listed(link):
+            if links[link] != "range" and not _is_listed(raws, links, text, link):
                 break
             k += step
             member = raws[k].spec
@@ -445,9 +578,17 @@ def _runs(
         i = j
 
 
-def _share_year(members: list[_Raw], links: list[str | None], own: set[int]) -> None:
-    """Give the last year stated among ``members``, and its basis, to those with none --
-    but not to a span's start whose span states a year of its own (``own``).
+#: A period with its year first: "2024 Q1", "FY24 June".
+_YEAR_FIRST = re.compile(r"(?:(?:19|20)\d{2}|[fc]\.?y\.?\s*'?\d{2,4})\b(?![-/.]\d)", re.IGNORECASE)
+
+
+def _share_year(
+    members: list[_Raw], links: list[str | None], own: set[int], text: str
+) -> None:
+    """Give each of ``members`` with no year the next one stated after it, or else the last
+    before it, and its basis -- but not a span's start whose span states a year of its own
+    (``own``). REGRESSION: each took the last stated of all, and "Nov and Dec 2026 and Jan
+    2027" had a November of 2027.
 
     A span with none takes it at its end only, as if written there: the range step then
     gives it to the start, and moves the start back a year if the span would run
@@ -458,14 +599,26 @@ def _share_year(members: list[_Raw], links: list[str | None], own: set[int]) -> 
     stated = [r.spec for r in members if r.spec.year is not None]
     if not stated:
         return
-    year, basis = stated[-1].year, stated[-1].basis
-    for i, r in enumerate(members):
+    # Where years are written first, "2024 Q1, Q2, 2025 Q1, Q2", the one before is its own.
+    led: list[Spec | None] = []
+    for r in members:
+        if r.spec.year is None:
+            led.append(led[-1] if led else None)
+        else:
+            led.append(r.spec if _YEAR_FIRST.match(text, r.start) else None)
+    source, first = stated[-1], False
+    for i in range(len(members) - 1, -1, -1):
+        r = members[i]
+        if r.spec.year is not None:
+            source, first = r.spec, led[i] is not None
+            continue
         if i < len(links) and links[i] == "range":
             continue
         if not names_a_year(r.spec) and not r.spec.is_relative and id(r) not in own:
-            r.spec = r.spec.with_(year=year)
-            if r.spec.basis is None and basis is not None:
-                r.spec = r.spec.with_(basis=basis)
+            given = led[i] if first and led[i] is not None else source
+            assert given is not None
+            basis = r.spec.basis if r.spec.basis is not None else given.basis
+            r.spec = r.spec.with_(year=given.year, basis=basis)
 
 
 def _unify(a: Spec, b: Spec, *, year_first: bool = False) -> tuple[Spec, Spec]:
@@ -570,10 +723,10 @@ def _apply_modifier(raw: _Raw, text: str, floor: int = 0) -> _Raw:
     moved = _counted_on(raw, text, floor)
     if moved is not None:
         return moved
-    for pattern, mod in _MOD_SUFFIXES:
-        if mod is not None and pattern.match(text[raw.end : raw.end + 24]):
-            m = pattern.match(text[raw.end : raw.end + 24])
-            assert m is not None
+    after = text[raw.end : raw.end + 24]
+    for pattern, mod in _MOD_SUFFIXES if after else ():
+        m = pattern.match(after) if mod is not None else None
+        if m is not None:
             return _Raw(raw.rule, raw.spec.with_(mod=mod), raw.start, raw.end + m.end())
     window = max(floor, raw.start - 28)
     before = text[window : raw.start]
@@ -607,7 +760,7 @@ def _apply_modifier(raw: _Raw, text: str, floor: int = 0) -> _Raw:
     # 01/06/2018 till date" was open-ended, its end dropped, where "from 2012 to date" and
     # "01/06/2018 till date" both ended today.
     m = _FROM_PREFIX.search(before)
-    on = _FROM_FORWARD.match(text[raw.end : raw.end + 24]) if m else None
+    on = _FROM_FORWARD.match(after) if m else None
     if m and on and raw.spec.mod is None and not raw.spec.through_today:
         spec = raw.spec.with_(mod=Mod.SINCE)
         return _Raw(raw.rule, spec, window + m.start(), raw.end + on.end())

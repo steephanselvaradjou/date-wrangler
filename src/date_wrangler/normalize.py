@@ -63,6 +63,9 @@ def _undot(text: str) -> str:
     return _ABBREV_DOT.sub(lambda m: m.group(1) + " ", text) if "." in text else text
 
 
+#: A digit that touches a letter, or is a hyphen away: with none there is no such count, and
+#: this is much the quicker to look for.
+_TOUCHES_A_LETTER = re.compile(r"\d-?[A-Za-z]")
 #: A count written against its unit -- "3months", "5days", "2wks" -- or joined to it by a
 #: hyphen, as an adjective: "12-month", "3-day". Read as if spaced, so every rule that
 #: counts reads them ("last 3months", "3mos ago", "trailing 12-month") without each one
@@ -167,7 +170,7 @@ def normalize(text: str) -> Normalized:
     """
     if text.isascii():
         body = _undot(text)
-        if _COUNT_UNIT.search(body) is None:
+        if _TOUCHES_A_LETTER.search(body) is None or _COUNT_UNIT.search(body) is None:
             return Normalized(text=body, original=text, _starts=None, _ends=None)
         body, starts, ends = _space_counts(
             body, list(range(len(text))), list(range(1, len(text) + 1))

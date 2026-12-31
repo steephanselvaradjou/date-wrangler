@@ -81,6 +81,20 @@ _MAY_HOLD = re.compile(
     rf"(?:(?<![a-z])|(?<=\d(?:st|nd|rd|th)))(?:{_MONTH_ALT})(?:(?![a-z])|(?=[fc]y(?![a-z])))",
     re.IGNORECASE,
 )
+#: How each month's name begins, in full or short.
+_STEMS = tuple(sorted({name[:3] for name in MONTHS}))
+
+
+def _names_a_month(text: str) -> bool:
+    if text.isascii():
+        # Looking for twelve short strings is ten times as fast as the pattern.
+        low = text.lower()
+        for stem in _STEMS:
+            if stem in low:
+                break
+        else:
+            return False
+    return _MAY_HOLD.search(text) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +145,10 @@ class Declined(ValueError):
 # ---------------------------------------------------------------------------
 # Step 3: dates from pieces
 # ---------------------------------------------------------------------------
+
+
+#: How many years on the second year of "1 Apr, 24 to 31 Mar, 25 inclusive" may be.
+_YEARS_A_SPAN_RUNS = 5
 
 
 class _Pieces:
@@ -262,7 +280,9 @@ class _Pieces:
 
         Nor a day with its month after it, which begins the next date: REGRESSION -- "15
         March-20 of April 2024" was 15 March 2020. But after a comma, a year where the next
-        date follows, as no count is: "15 Mar, 24 - 20 Apr, 24"."""
+        date follows, as no count is: "15 Mar, 24 - 20 Apr, 24". Unless it is a day that runs
+        on to a later one: REGRESSION -- "1-5 December, 24-26 December" was one span, of
+        2024."""
         t = self.at(j)
         if t is None:
             return None
@@ -272,7 +292,7 @@ class _Pieces:
             t = self.at(k)
             if t is None or not t.tight:
                 return None
-        elif t.text == "," and self.next_date_joined(j + 2):
+        elif t.text == "," and self.next_date_joined(j + 2) and not self.runs_to_a_day(j + 1):
             k += 1
             t = self.at(k)
             if t is None:
@@ -398,6 +418,27 @@ class _Pieces:
             return False
         j = i + 1 + (1 if self.is_(i + 1, "the") else 0)
         return self.day_of_a_month(j)
+
+    def runs_to_a_day(self, i: int) -> bool:
+        """Two digits at token ``i``, joined to another date, that are a day before that one's:
+        the 24 of "24-26 December" and "24 and 25 December". Not where that date has its year
+        in two digits as well, "24 to 28 April, 24": at the end of a clause, or whatever comes
+        after it if it is that year or one soon after, "24 to 31 Jan, 24 Opening balance"."""
+        j = i + 2 + (1 if self.is_(i + 2, "the") else 0)
+        first, second = _two_digits(self.toks[i]), self.day(j)
+        if first is None or second is None or not first < second:
+            return False
+        k = j + 1
+        if self.is_(k, "-", "/", ".", tight=True) or self.is_(k, "of"):
+            k += 1
+        k += 1  # past the month
+        if self.is_(k, ","):
+            k += 1
+        said = self.at(k)
+        year = None if said is None else _two_digits(said)
+        if year is None:
+            return True
+        return not (self.ends_clause(k + 1) or 0 <= year - first <= _YEARS_A_SPAN_RUNS)
 
     def day_of_a_month(self, i: int) -> bool:
         """A day at token ``i`` with its month straight after it -- "20 April", "20-Apr",
@@ -727,8 +768,7 @@ def _days_list(p: _Pieces, i: int, cfg: WranglerConfig) -> _Read | None:
     A bare first number may be a count -- "the top 3 and 15 March" -- where a suffix settles
     it. REGRESSION: a pattern of its own read the year, and "15, 16 and 20 March-2024" made
     the 20th run to the end of 2024."""
-    # Not a number after a month and a comma, which is a count: "on 15 Mar, 24 and 25 more".
-    if p.day(i) is None or p.is_(i - 1, ",") and p.month(i - 2) is not None:
+    if p.day(i) is None:
         return None
     last = _last_listed(p, i)
     if last == i:
@@ -738,6 +778,12 @@ def _days_list(p: _Pieces, i: int, cfg: WranglerConfig) -> _Read | None:
     if month is None:
         return None
     days = _listed(p, i)
+    if p.is_(i - 1, ",") and p.month(i - 2) is not None:
+        # After a month and a comma a number may be a count, "on 15 Mar, 24 and 2 April", but
+        # not where the days run on in order: "5 December, 24, 25 and 26 December".
+        numbers = [p.day(d) or 0 for d in days]
+        if any(a >= b for a, b in zip(numbers, numbers[1:], strict=False)):
+            return None
     j = k + 2 if p.dot_after_month(k) else k + 1
     year_read = _year_of_day(p, j, cfg) or (None, None, None, j)
     parts = _list_parts(p, days, month, year_read, sure=not p.toks[i].low.isdigit())
@@ -940,7 +986,7 @@ class Reader:
 
     def __init__(self, text: str, cfg: WranglerConfig) -> None:
         # A text that names no month has nothing here to read.
-        self.p = _Pieces(tokenize(text) if _MAY_HOLD.search(text) is not None else [])
+        self.p = _Pieces(tokenize(text) if _names_a_month(text) else [])
         self.cfg = cfg
         self.starts = [t.start for t in self.p.toks]
         self._opens: dict[int, Found | None] = {}
