@@ -11,3 +11,6 @@ dist/
 .coverage
 htmlcov/
 .hypothesis/
+
+# Rust
+/target/
