@@ -1,5 +1,5 @@
 #![allow(unused_imports)] // until the readers are here
-use crate::text::{any_of, joined, pattern, text};
+use crate::text::{any_of, joined};
 
 pattern! {
     /// Between the two ends of a span: "January to March".
@@ -56,7 +56,6 @@ pattern! {
     A_FIRST_NAME = r"\b(?!(?:Both|Only|The|All|Either|And|Or)\b)[A-Z][a-z]+[ \t]+$"
 }
 pattern! { THEN_A_DAY (i) = r"[ \t]+\d{{1,2}}(?:st|nd|rd|th)?(?!\w)" }
-/// "Apr. 5", but not "March 2027 to April. 3 teams take part".
 pattern! {
     /// "Apr. 5", but not "March 2027 to April. 3 teams take part".
     DOT_THEN_A_DAY (i) = r"\.[ \t]+\d{{1,2}}(?:st|nd|rd|th)?(?!\w)"

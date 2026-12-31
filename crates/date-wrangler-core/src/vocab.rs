@@ -5,7 +5,7 @@
 
 use crate::fold::{digit, number};
 use crate::text::Text;
-use crate::text::{any_of, joined, pattern, text};
+use crate::text::{any_of, joined};
 use crate::types::Grain;
 
 /// Words with a number each, in the order in which they are written here.

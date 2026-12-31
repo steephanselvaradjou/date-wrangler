@@ -1,5 +1,5 @@
 #![allow(unused_imports)] // until the readers are here
-use crate::text::{any_of, joined, pattern, text};
+use crate::text::{any_of, joined};
 
 pattern! {
     /// Tokenising and intersecting a set beats a 116-way alternation by roughly ten times on

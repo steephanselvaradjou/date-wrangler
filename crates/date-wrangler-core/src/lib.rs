@@ -27,6 +27,9 @@ mod types;
 mod vocab;
 
 #[cfg(test)]
+mod same_readers;
+
+#[cfg(test)]
 mod same_base {
     use crate::{calendars as c, config::*, date::*, error::Result, types::*};
     use serde_json::Value;
@@ -740,7 +743,7 @@ mod same_patterns {
         for (i, rule) in rules::RULES.iter().enumerate() {
             let row = &all["rules"][i];
             assert_eq!(row[0], rule.name);
-            let got = rule.pattern.as_ref().map(|p| p.written().0);
+            let got = rule.read.as_ref().map(|(p, _)| p.written().0);
             if row[1].as_str() != got.as_deref() {
                 wrong.push(format!("rule {}", rule.name));
             }
@@ -1021,7 +1024,7 @@ mod same_patterns {
         check("vocab::COUPLE", &vocab::COUPLE);
         check("vocab::MONTH_RE", &vocab::MONTH_RE);
         for rule in rules::RULES.iter() {
-            if let Some(p) = &rule.pattern {
+            if let Some((p, _)) = &rule.read {
                 check(&format!("rule {}", rule.name), p)
             }
         }

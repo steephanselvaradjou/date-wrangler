@@ -1,7 +1,17 @@
-#![allow(unused_imports)] // until the readers are here
+//! The pieces the rules are written in: shared parts of patterns, and a year in its many
+//! spellings.
+
+use crate::calendars::fiscal_year_of;
+use crate::config::Config;
+use crate::date::Date;
+use crate::error::{Error, Result};
+use crate::fold::number;
+use crate::spec::Spec;
+use crate::text::{quoted, strip};
+use crate::types::{Basis, Grain};
+use crate::vocab::{number_of, FUTURE_WORDS, UNIT_SCALE, UNIT_WORDS};
 use crate::vocab::{ANY_OF_FUTURE_WORDS, ANY_OF_MONTH_NAMES, ANY_OF_ORDINALS, ANY_OF_PAST_WORDS, ANY_OF_UNIT_WORDS, ANY_OF_WEEKDAY_NAMES, COUNT_WORDS};
 use crate::text::Text;
-use crate::text::{any_of, joined, pattern, text};
 
 /// Words a year goes with, before a period it may not be the year of. "vs last year Q1" is last
 /// year's where nothing follows it; "compared to last year Q1 showed growth" is about this
@@ -20,9 +30,6 @@ text! {
     /// today" as a second answer, open-ended.
     NOT_COUNTED_ON = r"(?!\s+(?:from|following|past)\s)"
 }
-/// Not how many quarters or halves: "3 quarters" is three of them, as "3 months" is, where
-/// "3rd quarter" and "3 quarter 2025" are the third. But the 2 of "1 and 2 quarters of 2025"
-/// is a number in a list. REGRESSION: "sales fell 3 quarters in a row" was the third quarter.
 /// Not how many quarters or halves: "3 quarters" is three of them, as "3 months" is, where
 /// "3rd quarter" and "3 quarter 2025" are the third. But the 2 of "1 and 2 quarters of 2025"
 /// is a number in a list. REGRESSION: "sales fell 3 quarters in a row" was the third quarter.
@@ -207,3 +214,167 @@ pattern! {
     PLAIN_SPLIT = r"(?<![\w'])(?:19|20)\d{{2}}[-/]\d{{2}}(?![\d/-])"
 }
 text! { WEEKDAY_ALT = "{ANY_OF_WEEKDAY_NAMES}" }
+
+/// What a rule read from a fragment: one period, several with where each stands in it, or nothing.
+/// An error says why the words are refused.
+pub type Read = Result<Option<Spec>>;
+pub type Parts = Vec<(Spec, usize, usize)>;
+
+#[allow(clippy::large_enum_variant)] // made once for each match, and never kept
+pub enum Reading {
+    One(Spec),
+    Several(Parts),
+}
+
+/// The basis that a word such as "fiscal", "financial", "calendar" or "tax" names.
+pub fn basis_of(word: Option<&str>) -> Option<Basis> {
+    word.map(|w| if starts_with_c(w) { Basis::Calendar } else { Basis::Fiscal })
+}
+
+/// "calendar" and "CY", where the others are fiscal.
+pub fn starts_with_c(word: &str) -> bool {
+    word.starts_with(['c', 'C'])
+}
+
+/// A written year. Two digits are a year of this century or the last, as the pivot says.
+pub fn pivot_year(digits: &str, cfg: &Config) -> i64 {
+    let value = number(digits).unwrap_or(0);
+    if digits.trim_start_matches('0').chars().count() <= 2 && value < 100 {
+        return value + if value <= cfg.two_digit_pivot { 2000 } else { 1900 };
+    }
+    value
+}
+
+pattern! {
+    /// No `\b` at the end: "cy2024" has none between the mark and the digits, and asking for one
+    /// drops the CY that the writer went out of their way to give.
+    SAYS_CALENDAR = r"\bc\.?y\.?(?={SEP}'?\d)|\bcalendar[\s-]+year\b"
+}
+pattern! {
+    SAYS_FISCAL_YEAR =
+        r"\bf\.?y\.?(?={SEP}'?\d)|\b(?:fiscal|financial)(?:[\s-]+year\b|(?=\s+'?\d))"
+        r"|\b{TAX_YEAR}\b"
+}
+
+/// The basis that a year declares -- "FY24", "CY2024", "fiscal year" -- if any.
+pub fn stated_basis(token: &str) -> Option<Basis> {
+    let low = token.to_lowercase();
+    if SAYS_CALENDAR.is_in(&low) {
+        return Some(Basis::Calendar);
+    }
+    SAYS_FISCAL_YEAR.is_in(&low).then_some(Basis::Fiscal)
+}
+
+/// A year, and the basis it declares.
+///
+/// A fiscal year written with both its calendar years -- "FY2024-25" -- is the label the calendar
+/// gives it, which is not the first number when years are named by their end.
+///
+/// Without the FY, "2024-25" is what `year_basis` says, as any other year is: the fiscal year
+/// 2024-25 on a fiscal basis, and on a calendar one two years -- of which a quarter or a month is
+/// not one period, so it is refused with what to write instead.
+pub fn parse_year_token(token: &str, cfg: &Config) -> Result<(Option<i64>, Option<Basis>)> {
+    let basis = stated_basis(token);
+    let written = strip(token);
+    let split = basis.is_none() && PLAIN_SPLIT.is_all(written);
+    if split && cfg.effective_year_basis() != Basis::Fiscal {
+        return Err(Error::value(format!(
+            "{} is two calendar years with year_basis='calendar', so a period of it is not one \
+             period: write FY{written} for the fiscal year, or set year_basis='fiscal'",
+            quoted(written)
+        )));
+    }
+    if split || (basis == Some(Basis::Fiscal) && SPAN_DIGITS.is_in(token)) {
+        let label = fy_label_of_span(token, cfg).ok_or_else(|| not_one_fiscal_year(token))?;
+        return Ok((Some(label), Some(Basis::Fiscal)));
+    }
+    let low = token.to_lowercase();
+    let found = YEAR_DIGITS.search(&low, 0);
+    Ok((found.and_then(|m| m.get(1)).map(|digits| pivot_year(digits, cfg)), basis))
+}
+
+/// The basis of the year written after a month or a day.
+///
+/// A plain year leaves a month on the calendar: "June 2025" is June 2025. FY makes it a label --
+/// "June FY25" is the June inside FY25 -- and so does a split year read as a fiscal year: on a
+/// fiscal basis "June 2024-25" is June 2024.
+pub fn month_year_basis(text: &str) -> Option<Basis> {
+    stated_basis(text).or_else(|| PLAIN_SPLIT.is_in(text).then_some(Basis::Fiscal))
+}
+
+pub fn not_one_fiscal_year(text: &str) -> Error {
+    Error::value(format!(
+        "{} is not one fiscal year: the second year has to follow the first, as in FY2024-25; \
+         for several years write FY22 to FY24",
+        quoted(strip(text))
+    ))
+}
+
+pattern! { TWO_YEARS = r"'?(\d{{2,4}})\s*[-/]\s*'?(\d{{2,4}})" }
+
+/// The fiscal year "2024-25" names: the one that starts in 2024. Its label is 2025 when years are
+/// named by their end, and 2024 when by their start.
+///
+/// None unless the second year is the one after the first. "FY24 - 2023" or "FY24 - 15 March" is
+/// not one fiscal year, and reading it as one was confidently wrong.
+pub fn fy_label_of_span(text: &str, cfg: &Config) -> Option<i64> {
+    let m = TWO_YEARS.search(text, 0)?;
+    let (first, second) = (pivot_year(m.get(1)?, cfg), pivot_year(m.get(2)?, cfg));
+    if (first + 1) % 100 != second % 100 {
+        return None;
+    }
+    Some(fiscal_year_of(Date::new(first, cfg.fiscal.start_month(), 1)?, &cfg.fiscal))
+}
+
+/// The year at the end of a period phrase, if one is there, and its basis.
+pub fn year_from_suffix(text: &str, cfg: &Config) -> Result<(Option<i64>, Option<Basis>)> {
+    let Some(m) = YEAR_TAIL_RE.search(text, 0) else { return Ok((None, None)) };
+    let (year, mut basis) = parse_year_token(m.get(1).unwrap_or(""), cfg)?;
+    if basis.is_none() && OF_RE.is_in(text) {
+        basis = Some(cfg.effective_of_year_basis());
+    }
+    Ok((year, basis))
+}
+
+/// "Q1 last year" is a year back, and "Q3 of the fiscal year" 0 years and fiscal. None when no
+/// such year is named.
+pub fn relative_year_of_suffix(text: &str) -> Option<(i64, Option<Basis>)> {
+    let m = REL_YEAR_TAIL_RE.search(text, 0)?;
+    let word = m.first(&["dir", "dir2"]).unwrap_or("this").to_lowercase();
+    let offset = if word == "this" || word == "current" { 0 } else { direction_of(&word) };
+    Some((offset, basis_of(m.first(&["basis", "basis2", "fc"]))))
+}
+
+/// The year, the basis and the years from this one at the end of a period phrase. A year counted
+/// from this one keeps the basis it states: "Q1 last FY" is a fiscal quarter.
+pub fn period_suffix(
+    text: &str,
+    cfg: &Config,
+) -> Result<(Option<i64>, Option<Basis>, Option<i64>)> {
+    let (year, basis) = year_from_suffix(text, cfg)?;
+    if year.is_some() {
+        return Ok((year, basis, None));
+    }
+    Ok(match relative_year_of_suffix(text) {
+        None => (None, basis, None),
+        Some((offset, said)) => (None, said.or(basis), Some(offset)),
+    })
+}
+
+pub fn unit_of(word: &str) -> Option<Grain> {
+    let word = word.to_lowercase();
+    let word = word.trim_end_matches('.');
+    UNIT_WORDS.iter().find(|u| u.0 == word).map(|u| u.1)
+}
+
+/// How many of the grain the word means: a fortnight is two weeks.
+pub fn scale_of(word: &str) -> i64 {
+    let word = word.to_lowercase();
+    number_of(UNIT_SCALE, word.trim_end_matches('.')).unwrap_or(1)
+}
+
+pub fn direction_of(word: &str) -> i64 {
+    if FUTURE_WORDS.contains(&word.to_lowercase().as_str()) { 1 } else { -1 }
+}
+
+pub const AGO_FUTURE: [&str; 5] = ["later", "hence", "after", "ahead", "out"];

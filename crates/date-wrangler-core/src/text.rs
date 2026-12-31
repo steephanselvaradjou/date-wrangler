@@ -52,8 +52,6 @@ macro_rules! pattern {
     };
 }
 
-pub(crate) use {pattern, text};
-
 /// One of `words`, the longest first, or "sep" would be found in "september".
 pub fn any_of<'w>(words: impl IntoIterator<Item = &'w str>) -> String {
     let mut words: Vec<&str> = words.into_iter().collect();
@@ -92,4 +90,52 @@ pub fn back(text: &str, at: usize, count: usize) -> usize {
 /// Where the next `count` characters from `at` on end.
 pub fn ahead(text: &str, at: usize, count: usize) -> usize {
     text[at..].char_indices().nth(count).map_or(text.len(), |(i, _)| at + i)
+}
+
+/// White space, with the four separators of ASCII, as in Python.
+pub fn is_space(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}')
+}
+
+/// `text` without the white space around it.
+pub fn strip(text: &str) -> &str {
+    text.trim_matches(is_space)
+}
+
+/// `text` with each run of white space as one space, and none around it.
+pub fn one_spaced(text: &str) -> String {
+    text.split(is_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// `text` in quotes, as the messages show it, with what cannot be seen written as `\xa0`.
+pub fn quoted(text: &str) -> String {
+    let mark = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push(mark);
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str(r"\\"),
+            '\n' => out.push_str(r"\n"),
+            '\r' => out.push_str(r"\r"),
+            '\t' => out.push_str(r"\t"),
+            _ if c == mark => out.extend(['\\', c]),
+            _ if unseen(c) => {
+                let number = c as u32;
+                out.push_str(&match number {
+                    0..=0xff => format!("\\x{number:02x}"),
+                    0x100..=0xffff => format!("\\u{number:04x}"),
+                    _ => format!("\\U{number:08x}"),
+                });
+            }
+            _ => out.push(c),
+        }
+    }
+    out.push(mark);
+    out
+}
+
+fn unseen(c: char) -> bool {
+    c.is_control()
+        || (c.is_whitespace() && c != ' ')
+        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e000}'..='\u{f8ff}')
 }

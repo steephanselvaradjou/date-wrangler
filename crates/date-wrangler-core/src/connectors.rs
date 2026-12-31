@@ -1,6 +1,6 @@
 #![allow(unused_imports)] // until the readers are here
 use crate::text::Text;
-use crate::text::{any_of, joined, pattern, text};
+use crate::text::{any_of, joined};
 use crate::types::Mod;
 use crate::vocab::{
     ANY_OF_MONTH_NAMES, ANY_OF_UNIT_WORDS, ANY_OF_WEEKDAY_NAMES, BUSINESS_DAYS, COUNT_WORDS,

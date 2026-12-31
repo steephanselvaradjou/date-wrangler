@@ -1,6 +1,6 @@
 #![allow(unused_imports)] // until the readers are here
 use crate::text::Text;
-use crate::text::{any_of, joined, pattern, text};
+use crate::text::{any_of, joined};
 use crate::vocab::MONTHS;
 
 /// A number with its ordinal suffix ("1st", unless letters run on -- but a month name may:

@@ -1,8 +1,15 @@
-#![allow(unused_imports)] // until the readers are here
-use crate::rules::parts::{BARE_YEAR, CY_WORD, DIRWORD, FY_YEAR, LISTED_ALONE, QWORD, SEP, UNIT, WEEKDAY_ALT};
+use crate::config::Config;
+use crate::error::Result;
+use crate::fold::number;
+use crate::rules::counted::{is_week_of, p_business_ago, week_kind};
+use crate::rules::parts::*;
+use crate::rules::periods::{p_ago, p_half, p_labelled_period};
+use crate::rules::relative::p_in_future;
+use crate::spec::{Kind, Spec};
+use crate::text::{joined, strip, Text};
+use crate::types::{Grain, Mod};
+use crate::vocab::{number_of, word_to_int, WEEKDAYS};
 use crate::vocab::{ANY_OF_MONTH_NAMES, ANY_OF_UNIT_SCALE, BUSINESS_DAYS, COUNT_WORDS};
-use crate::text::Text;
-use crate::text::{any_of, joined, pattern, text};
 
 /// Not straight after any of `words`. One lookbehind each, of a fixed width.
 fn not_after(words: &[&str]) -> String {
@@ -191,4 +198,177 @@ pattern! {
     LIST_AT_THE_END (i) =
         r"(?<=\s)(?P<unit>{QWORD}|h|half|halves|weeks?)\s*"
         r"(?P<numbers>\d{{1,2}}(?:\s*(?:,|and\b|or\b|&)\s*)+\d.*)$"
+}
+
+pattern! { OLDER = r"\bolder(?=\s)" }
+pattern! { NEWER_THEN = r"\b{NEWER}(?=\s)" }
+
+/// "older than 90 days" is everything before the day 90 days ago, as "more than 90 days ago" is, and
+/// "newer than 90 days" everything after it.
+pub fn p_older_than(text: &str, cfg: &Config) -> Read {
+    let Some(m) = OLDER_THAN_RE.at(text, 0) else { return Ok(None) };
+    let limit = m.name("limit").unwrap_or("").to_lowercase();
+    let limit = OLDER.replace_with(&limit, |_| "more".into());
+    let limit = NEWER_THEN.replace_with(&limit, |_| "less".into());
+    p_age_bound(&format!("{limit} {} ago", m.name("count").unwrap_or("")), cfg)
+}
+
+pattern! { LONGER = r"\b(?:more\s+than|over|least)$" }
+pattern! { NEGATED = r"(?:no|not)\s" }
+
+/// "more than 30 days ago" is everything before that day, "less than 30 days ago" everything after
+/// it. REGRESSION: both were the one day, at full confidence.
+///
+/// Measured from today to the day, whatever the unit: more than 3 months ago is before the 18th of
+/// March, not before the whole of it.
+pub fn p_age_bound(text: &str, cfg: &Config) -> Read {
+    let Some(m) = AGE_BOUND_RE.at(text, 0) else { return Ok(None) };
+    let ago = p_ago(m.name("ago").unwrap_or(""), cfg)?;
+    let Some((count, unit)) = ago.and_then(|a| Some((a.count?, a.unit?))) else {
+        return Ok(None);
+    };
+    let limit = m.name("limit").unwrap_or("").to_lowercase();
+    let longer = LONGER.is_in(&limit);
+    let negated = NEGATED.starts(&limit);
+    let modifier = if limit.ends_with("least") || limit.ends_with("most") || negated {
+        // The day itself is in: "at least", "no less than"; "at most", "no more than".
+        if longer != negated { Mod::Until } else { Mod::Since }
+    } else if longer {
+        Mod::Before
+    } else {
+        Mod::After
+    };
+    let (shift, modifier) = (Some((-count, unit)), Some(modifier));
+    Ok(Some(Spec { direction: 0, shift, modifier, ..Spec::new(Kind::DayKeyword) }))
+}
+
+pattern! { WEEKEND_RE = "{WEEKEND}" }
+
+/// The `count`-th last, or next, of a unit, a weekday or a weekend.
+fn nth_named(word: &str, count: i64, direction: i64) -> Option<Spec> {
+    let low = word.to_lowercase();
+    let away = count * direction;
+    if let Some(day) = number_of(WEEKDAYS, &low) {
+        return Some(Spec { index: Some(day), direction: away, ..Spec::new(Kind::Weekday) });
+    }
+    if WEEKEND_RE.is_all(&low) {
+        return Some(Spec { direction: away, ..Spec::new(Kind::Weekend) });
+    }
+    let unit = unit_of(&low).filter(|&u| u != Grain::Day);
+    unit.map(|_| Spec { count: Some(count), unit, direction, ..Spec::new(Kind::Ago) })
+}
+
+pattern! { ONE_BUT (i) = r"\s*(last|next)\s+(\S+)\s+but\s+(\w+)" }
+
+/// "last month but one", "next week but one", "last quarter but two". REGRESSION: "but one" was
+/// dropped, and the answer was last month.
+pub fn p_but_one(text: &str, _: &Config) -> Read {
+    let Some(m) = ONE_BUT.at(text, 0) else { return Ok(None) };
+    let Some(skipped) = m.get(3).and_then(word_to_int) else { return Ok(None) };
+    let last = m.get(1).unwrap_or("").to_lowercase() == "last";
+    Ok(nth_named(m.get(2).unwrap_or(""), skipped + 1, if last { -1 } else { 1 }))
+}
+
+pattern! { ONE_BEFORE (i) = r"\s*(?:the\s+)?(\S+)\s+(before|after)\b" }
+
+/// "the weekend before last", "the Friday after next". REGRESSION: "the weekend before last" was the
+/// one to come, at full confidence.
+pub fn p_day_before_last(text: &str, _: &Config) -> Read {
+    let Some(m) = ONE_BEFORE.at(text, 0) else { return Ok(None) };
+    let before = m.get(2).unwrap_or("").to_lowercase() == "before";
+    Ok(nth_named(m.get(1).unwrap_or(""), 2, if before { -1 } else { 1 }))
+}
+
+/// "two Fridays ago" is the Friday before last, "two weekends from now" the one after next.
+pub fn p_days_ago(text: &str, _: &Config) -> Read {
+    let Some(m) = DAYS_AGO_RE.at(text, 0) else { return Ok(None) };
+    let count = m.name("count").and_then(word_to_int).filter(|&n| n != 0);
+    let Some(count) = count else { return Ok(None) };
+    let on = m.name("way").unwrap_or("").to_lowercase() == "from";
+    Ok(nth_named(m.name("day").unwrap_or(""), count, if on { 1 } else { -1 }))
+}
+
+/// "the last 3 Mondays", from the first of them to the last. The days between are not meant, which
+/// no one range can say, so the pipeline flags it.
+pub fn p_last_days(text: &str, _: &Config) -> Read {
+    let Some(m) = LAST_DAYS_RE.at(text, 0) else { return Ok(None) };
+    let count = m.name("count").and_then(word_to_int).filter(|&n| n != 0);
+    if count.is_none() {
+        return Ok(None);
+    }
+    let way = direction_of(m.name("way").unwrap_or(""));
+    Ok(nth_named(m.name("day").unwrap_or(""), 1, way).map(|nearest| Spec { count, ..nearest }))
+}
+
+pattern! { BUSINESS_DAYS_RE (i) = "{BUSINESS_DAYS}" }
+
+/// "2 to 3 weeks ago" runs from three weeks ago to two; "5 or 6 days ago" is two days. REGRESSION:
+/// the first number was dropped, and it was three weeks ago alone.
+pub fn p_span_ago(text: &str, cfg: &Config) -> Result<Option<Parts>> {
+    let Some(m) = SPAN_AGO_RE.at(text, 0) else { return Ok(None) };
+    let count = |name: &str| m.name(name).and_then(word_to_int);
+    let (Some(first), Some(second)) = (count("first"), count("second")) else { return Ok(None) };
+    let unit = m.name("unit").unwrap_or("");
+    let way = strip(m.name("way").unwrap_or("from now"));
+    let read = |n: i64| {
+        let phrase = format!("{n} {unit} {way}");
+        if BUSINESS_DAYS_RE.is_all(unit) {
+            p_business_ago(&phrase, cfg)
+        } else if way.to_lowercase().ends_with("now") {
+            p_in_future(&phrase, cfg)
+        } else {
+            p_ago(&phrase, cfg)
+        }
+    };
+    let first_ends = m.name_span("first").map_or(0, |s| s.1);
+    let second_at = m.name_span("second").map_or(0, |s| s.0);
+    if first >= second {
+        // "room 12 or 3 weeks ago": two numbers that are no span. The one with the unit is read.
+        return Ok(read(second)?.map(|alone| vec![(alone, second_at, text.len())]));
+    }
+    let (Some(near), Some(far)) = (read(first)?, read(second)?) else { return Ok(None) };
+    // A span runs from the longer ago.
+    let either = m.name("gap").unwrap_or("").to_lowercase().contains("or");
+    let as_written = either || way.to_lowercase().starts_with("from");
+    let (one, other) = if as_written { (near, far) } else { (far, near) };
+    Ok(Some(vec![(one, 0, first_ends), (other, second_at, text.len())]))
+}
+
+pattern! { EITHER_HALF_LIST_RE (i) = "{EITHER_HALF_LIST}" }
+
+/// Both halves of "H1 and 2 of 2024". REGRESSION: "2 of 2024" was the 2nd of January.
+pub fn p_half_list(text: &str, cfg: &Config) -> Result<Option<Parts>> {
+    let Some(end) = EITHER_HALF_LIST_RE.end_at(text, 0) else { return Ok(None) };
+    let of = &text[end..];
+    let (first, second) = (p_half(&format!("H1 {of}"), cfg)?, p_half(&format!("H2 {of}"), cfg)?);
+    let (Some(first), Some(second), Some(one)) = (first, second, text.find('1')) else {
+        return Ok(None);
+    };
+    Ok(Some(vec![(first, 0, one + 1), (second, end - 1, text.len())]))
+}
+
+pattern! { EACH_NUMBER = r"\d{{1,2}}" }
+
+/// Each period of "2025 Q2 and 3" and "2025 week 2 and 3". REGRESSION: the first was read and the
+/// rest dropped, at full confidence.
+pub fn p_year_then_list(text: &str, cfg: &Config) -> Result<Option<Parts>> {
+    let Some(m) = LIST_AT_THE_END.search(text, 0) else { return Ok(None) };
+    let year = strip(&text[..m.start()]);
+    let unit = m.name("unit").unwrap_or("").to_lowercase();
+    let (at, end) = m.name_span("numbers").unwrap_or((0, 0));
+    let mut parts = Parts::new();
+    for n in EACH_NUMBER.all(&text[at..end]) {
+        let index = number(n.whole());
+        let one = if unit.starts_with('w') {
+            let kind = week_kind(text, cfg);
+            let index = index.filter(|&i| is_week_of(kind, i));
+            index.map(|_| Spec { year: number(year), index, ..Spec::new(kind) })
+        } else {
+            let letter = if unit.starts_with('h') { 'H' } else { 'Q' };
+            p_labelled_period(&format!("{year} {letter}{}", index.unwrap_or(0)), cfg)?
+        };
+        let Some(one) = one else { return Ok(None) };
+        parts.push((one, if parts.is_empty() { 0 } else { at + n.start() }, at + n.end()));
+    }
+    Ok(Some(parts))
 }

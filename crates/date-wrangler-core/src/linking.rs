@@ -1,5 +1,5 @@
 #![allow(unused_imports)] // until the readers are here
-use crate::text::{any_of, joined, pattern, text};
+use crate::text::{any_of, joined};
 use crate::vocab::ANY_OF_MONTH_NAMES;
 
 pattern! {

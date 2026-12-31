@@ -1,7 +1,7 @@
 #![allow(unused_imports)] // until the readers are here
 use crate::connectors::GAP_WORDS;
 use crate::rules::dates::{TD_A_FIGURE, TD_DAY_ENDS};
-use crate::text::{any_of, joined, pattern, text};
+use crate::text::{any_of, joined};
 use crate::vocab::{ANY_OF_MONTH_NAMES, ANY_OF_WEEKDAY_NAMES};
 
 pattern! {

@@ -8,6 +8,8 @@ export PYTHONHASHSEED=0    # some lists of words are sets, whose order changes
 python scripts/port/matches.py target/matches.json
 DW_MATCHES=target/matches.json cargo test --release every_match -- --nocapture
 python scripts/port/base.py target/base.json      # dates, ranges, fiscal years
+python scripts/port/readers.py target/readers.json 1    # what each rule reads; 1 is the random set
 python scripts/port/words.py target/words.json    # clean-up of the text, numbers in words
+DW_READERS=target/readers.json cargo test --release every_rule_reads -- --nocapture
 DW_BASE=target/base.json cargo test --release every_date -- --nocapture
 ```

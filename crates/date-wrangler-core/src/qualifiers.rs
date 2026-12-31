@@ -1,7 +1,7 @@
 #![allow(unused_imports)] // until the readers are here
 use crate::rules::idioms::NO_QUANTITY_BEFORE;
 use crate::text::Text;
-use crate::text::{any_of, joined, pattern, text};
+use crate::text::{any_of, joined};
 use crate::vocab::{
     ANY_OF_MONTH_NAMES, ANY_OF_UNIT_WORDS, ANY_OF_WEEKDAYS, BUSINESS_DAYS as BIZ, COUNT_WORDS,
 };

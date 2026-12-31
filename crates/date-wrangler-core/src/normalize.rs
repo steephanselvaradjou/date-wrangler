@@ -6,8 +6,8 @@
 use std::borrow::Cow;
 
 use crate::fold::fold;
+use crate::text::back;
 use crate::text::Text;
-use crate::text::{back, pattern};
 use crate::vocab::UNIT_WORDS;
 use crate::vocab::{ANY_OF_MONTHS, ANY_OF_UNIT_WORDS};
 

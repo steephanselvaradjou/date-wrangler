@@ -234,6 +234,13 @@ impl<'t> Groups<'t> {
         }
     }
 
+    pub fn name_span(&self, name: &str) -> Option<(usize, usize)> {
+        match self {
+            Groups::Plain(_, found) => found.get_group_by_name(name).map(|s| (s.start, s.end)),
+            Groups::LooksAround(found) => found.name(name).map(|m| (m.start(), m.end())),
+        }
+    }
+
     pub fn start(&self) -> usize {
         self.span(0).map_or(0, |s| s.0)
     }
@@ -387,6 +394,11 @@ impl Pattern {
             }
         }
         out
+    }
+
+    /// `text` without what the pattern matches at its start.
+    pub fn off<'t>(&self, text: &'t str) -> &'t str {
+        &text[self.end_at(text, 0).unwrap_or(0)..]
     }
 
     /// `text` with every match replaced by what `new` makes of it.
