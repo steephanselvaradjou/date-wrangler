@@ -17,6 +17,7 @@ use crate::date::Date;
 use crate::linking::{
     demote_lists, iso_weeks_together, link_kinds, month_years_at_the_end, propagate_year, Link,
 };
+use crate::modifiers::{apply_modifier, Free};
 use crate::normalize::normalize;
 use crate::pattern::Hay;
 use crate::pipeline::{
@@ -28,7 +29,7 @@ use crate::qualifiers::{
     counts_from_something_unread, is_a_part_number, is_someones_age, years_from_what_is_beside,
 };
 use crate::scanning::{join_one_date, ordinal_lists, passes_strictness, scan};
-use crate::text::quoted;
+use crate::text::{ends_with_any, quoted, strip};
 use crate::types::{DateMatch, JoinedBy};
 
 /// Every date expression in `text`, with its days as they are when asked on `today`.
@@ -99,11 +100,16 @@ impl Asked<'_> {
                 i += 1;
                 continue;
             }
+            if raws[i].start < floor {
+                i += 1; // the date before has its words
+                continue;
+            }
             let last = last_of_span[i];
+            let free = Free { from: floor, to: self.words_from(&raws, &kept, &last_of_span, last) };
             let mut done = i;
             let mut found = None;
             if last > i {
-                found = self.merge(&raws[i..=last], floor, &mut suspect, notes);
+                found = self.merge(&raws[i..=last], free, &mut suspect, notes);
                 if found.is_some() {
                     done = last;
                     floor = raws[last].end;
@@ -111,9 +117,11 @@ impl Asked<'_> {
             }
             if found.is_none() {
                 let day = anchors.get(&i).copied().unwrap_or(self.day);
-                found = self.single(&raws[i], day, floor, notes);
+                let free = if last > i { Free { to: raws[i + 1].start, ..free } } else { free };
+                let raw = apply_modifier(&raws[i], &self.body, free);
+                found = self.single(&raw, day, notes);
                 if found.is_some() {
-                    floor = floor.max(raws[i].end);
+                    floor = floor.max(raw.end);
                 }
             }
             if let Some(one) = found {
@@ -125,6 +133,30 @@ impl Asked<'_> {
             i = done + 1;
         }
         (matches, groups)
+    }
+
+    /// Where the words of the date after `raws[at]` begin, with those that say which side of it is
+    /// meant. The end of the text if there is none.
+    fn words_from(&self, raws: &[Raw], kept: &[bool], last_of_span: &[usize], at: usize) -> usize {
+        // A dropped one takes no words: the "may" of "2024 and later may be". And the two weeks of "15
+        // March plus 2 weeks later" are counted from the 15th.
+        let later = |next: &Raw| {
+            matches!(next.rule, "ago" | "business_ago")
+                && ends_with_any(&self.body[next.start..next.end], &["later"])
+                && matches!(
+                    strip(&self.body[raws[at].end..next.start]).to_lowercase().as_str(),
+                    "plus" | "+"
+                )
+        };
+        let Some(next) = (at + 1..raws.len()).find(|next| kept[*next] && !later(&raws[*next]))
+        else {
+            return self.body.len();
+        };
+        if last_of_span[next] > next {
+            return raws[next].start;
+        }
+        let free = Free { from: raws[at].end, to: self.body.len() };
+        apply_modifier(&raws[next], &self.body, free).start
     }
 
     /// Every fragment, joined to those beside it, with the year that they share.
@@ -267,6 +299,43 @@ mod tests {
             read("November to January"),
             ["November to January: 2025-11-01 .. 2026-01-31 (92 days)"]
         );
+    }
+
+    #[test]
+    fn a_word_is_of_one_date_only() {
+        for (text, dates) in [
+            ("May or prior YTD", ["May", "prior YTD"]),
+            ("CY2024 and prior YTD", ["CY2024", "prior YTD"]),
+            ("May 2024 or later than June 2025", ["May 2024", "later than June 2025"]),
+            ("March and before Friday", ["March", "before Friday"]),
+            ("Q1 and prior to Q2", ["Q1", "prior to Q2"]),
+            ("15 March plus 2 weeks ago", ["15 March", "2 weeks ago"]),
+            ("FY25 plus 2 weeks after 1 March", ["FY25", "2 weeks after 1 March"]),
+        ] {
+            let today = Date::new(2026, 10, 9).unwrap();
+            let (found, notes) = diagnose(text, today, &Config::default());
+            assert_eq!(found.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), dates);
+            assert!(notes.is_empty(), "{notes:?}");
+        }
+    }
+
+    #[test]
+    fn a_count_that_is_added_is_from_the_date_before() {
+        assert_eq!(
+            read("15 March plus 2 weeks later"),
+            ["15 March plus 2 weeks: 2026-03-29 (1 day)"]
+        );
+        assert_eq!(read("15 March, 2 weeks later").len(), 2);
+    }
+
+    #[test]
+    fn a_date_keeps_the_words_that_no_other_has() {
+        for text in ["2024 and later", "Q1 2024 and prior", "15 March plus 2 weeks", "2024 onwards"]
+        {
+            let found = read(&format!("{text}; 5 May 2025"));
+            assert_eq!(found.len(), 2);
+            assert!(found[0].starts_with(&format!("{text}:")), "{found:?}");
+        }
     }
 
     #[test]

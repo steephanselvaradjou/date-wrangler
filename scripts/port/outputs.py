@@ -10,7 +10,8 @@ from readers import r
 from texts import all_texts, joined
 
 from date_wrangler import DateRange, SqlDialect, describe, format_iso, format_range, make_formatter
-from date_wrangler import parse, substitute
+from date_wrangler import diagnose, parse, substitute
+from date_wrangler.wrangler import _annotations_in, _without
 from date_wrangler.types import Anchor, Basis, Grain, Mod
 
 STYLES = [
@@ -67,9 +68,26 @@ def dialect():
 
 
 def overlap(text, day, cfg):
-    """Whether two dates share a word, which the Python code writes over each other."""
-    found = parse(text, today=day, config=cfg)
-    return any(a.span[1] > b.span[0] for a, b in zip(found, found[1:]))
+    """Whether two dates share a word, which the core reads otherwise. One of them may be a date
+    past the last year there is, which is told of only."""
+    found, said = diagnose(text, today=day, config=cfg)
+    far = [d.span for d in said if "outside the supported" in d.reason]
+    spans = sorted({m.span for m in found} | set(far))
+    return any(a[1] > b[0] for a, b in zip(spans, spans[1:]))
+
+
+def bare(text, how):
+    """The text that is read when the phrases are kept: without the dates in brackets."""
+    day, cfg = how["today"], how["config"]
+    if how["keep_text"]:
+        try:
+            told = _annotations_in(
+                text, how["formatter"], lambda s: parse(s, today=day, config=cfg)
+            )  # fmt: skip
+        except (OverflowError, ValueError):  # the rewriting itself is then left out as well
+            return text, day, cfg
+        text = _without(text, told)
+    return text, day, cfg
 
 
 def written(day, code):
@@ -124,14 +142,14 @@ def main():
         keep = r.random() < 0.7
         how = dict(today=date.fromisoformat(day), config=configs[which], formatter=write,
                    min_confidence=sure, keep_text=keep)  # fmt: skip
-        if not keep and overlap(text, how["today"], configs[which]):
+        if overlap(text, how["today"], configs[which]) or overlap(*bare(text, how)):
             continue
         try:
             once = substitute(text, **how)
         except (OverflowError, ValueError):
             continue
         rows.append([text, day, which, style, sure, keep, once])
-        if not keep and overlap(once, how["today"], configs[which]):
+        if overlap(once, how["today"], configs[which]) or overlap(*bare(once, how)):
             continue
         # Its own answer, by the same formatter or another.
         style = r.choice([style, style, 0, 1])

@@ -55,6 +55,28 @@ fn answer(text: &str, day: Date, cfg: &Config) -> String {
     out.join("\n")
 }
 
+/// Whether two of the dates in an answer have a word in common.
+fn overlap(answer: &str) -> bool {
+    shares_words(answer, |line| !line.starts_with('!'))
+}
+
+/// The same, where one of the two went past the last year there is, and is told of only.
+fn overlap_or_too_far(answer: &str) -> bool {
+    shares_words(answer, |line| !line.starts_with('!') || line.contains("outside the supported"))
+}
+
+fn shares_words(answer: &str, of_a_date: impl Fn(&str) -> bool) -> bool {
+    let mut spans: Vec<(usize, usize)> = answer
+        .lines()
+        .filter(|line| of_a_date(line))
+        .filter_map(|line| line.trim_start_matches("! ").split(' ').next()?.split_once('-'))
+        .filter_map(|(start, end)| Some((start.parse().ok()?, end.parse().ok()?)))
+        .collect();
+    spans.sort_unstable();
+    spans.dedup();
+    spans.windows(2).any(|pair| pair[0].1 > pair[1].0)
+}
+
 #[test]
 fn every_text_is_read_as_the_python_code_reads_it() {
     let Ok(path) = std::env::var("DW_PARSE") else { return };
@@ -69,7 +91,7 @@ fn every_text_is_read_as_the_python_code_reads_it() {
         let found: usize = texts.map(|text| parse(text, day, &configs[0]).len()).sum();
         println!("{found} dates in {:?}", start.elapsed() / rows.len() as u32);
     }
-    let mut wrong = vec![];
+    let (mut wrong, mut changed) = (vec![], vec![]);
     for row in rows {
         let text = row[0].as_str().unwrap();
         for one in row[1].as_array().unwrap() {
@@ -78,7 +100,13 @@ fn every_text_is_read_as_the_python_code_reads_it() {
             let got =
                 std::panic::catch_unwind(|| answer(text, day.parse().unwrap(), &configs[which]));
             let got = got.unwrap_or_else(|_| "PANIC".into());
-            if got != want {
+            let shared = overlap_or_too_far(want);
+            if overlap(&got) {
+                wrong.push(format!("OVERLAP {text:?} {day} [{which}]\n{got}\n"));
+            } else if got != want && shared {
+                // Fixed here: a word that Python gives to two dates.
+                changed.push(format!("{text:?} {day} [{which}]\n--py\n{want}\n--rs\n{got}\n"));
+            } else if got != want {
                 wrong.push(format!("{text:?} {day} [{which}]\n--py\n{want}\n--rs\n{got}\n"));
             }
         }
@@ -95,5 +123,9 @@ fn every_text_is_read_as_the_python_code_reads_it() {
     }
     println!("{} texts, {} answers differ", rows.len(), wrong.len());
     println!("{}", wrong[..wrong.len().min(14)].join("\n"));
+    println!("{} were wrong in Python", changed.len());
+    if let Ok(path) = std::env::var("DW_CHANGED") {
+        std::fs::write(path, changed.join("\n")).unwrap();
+    }
     assert!(wrong.is_empty());
 }

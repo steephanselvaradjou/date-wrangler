@@ -13,14 +13,13 @@ use crate::connectors::{
 };
 use crate::date::Date;
 use crate::linking::{unify, Link};
-use crate::modifiers::apply_modifier;
 use crate::normalize::Normalized;
 use crate::pattern::{Groups, Hay};
 use crate::qualifiers::{shares_its_lead, unread_beside, Beside, REACH};
 use crate::resolve::{default_year_for, resolve, to_date_ending};
 use crate::rules::dates::{TD_A_FIGURE, TD_DAY_ENDS};
 use crate::spec::{Kind, Spec};
-use crate::text::{after, ahead, back, before, part, quoted, strip};
+use crate::text::{after, ahead, back, before, ends_with_any, part, quoted, strip};
 use crate::types::{DateMatch, DateRange, Grain, JoinedBy};
 use crate::vocab::{ANY_OF_MONTH_NAMES, ANY_OF_WEEKDAY_NAMES, MONTH_DISPLAY, WEEKDAY_DISPLAY};
 
@@ -313,8 +312,13 @@ fn dropped<'t>(
     let after = after(text, hi, 24);
     let before = before(gap, gap.len(), 24);
     let words = |found: Groups<'t>| found.whole();
-    if let Some(found) = QUALIFIER_AFTER.at(after, 0).or_else(|| QUALIFIER_BEFORE.search(before, 0))
-    {
+    // "May 2024 or later than June": the "later" is of the next date.
+    let of_the_next = |found: &Groups| {
+        ends_with_any(found.whole(), &["later", "earlier"])
+            && next.is_some_and(|next| next.0 < hi + found.end())
+    };
+    let qualifier = QUALIFIER_AFTER.at(after, 0).filter(|found| !of_the_next(found));
+    if let Some(found) = qualifier.or_else(|| QUALIFIER_BEFORE.search(before, 0)) {
         return Some(words(found));
     }
     let four = &text[back(text, hi, 4)..hi];
@@ -397,16 +401,9 @@ pub struct Asked<'a> {
 }
 
 impl Asked<'_> {
-    /// One fragment as a match, counted from `day`.
-    pub fn single(
-        &self,
-        raw: &Raw,
-        day: Date,
-        floor: usize,
-        notes: &mut Notes,
-    ) -> Option<DateMatch> {
+    /// One fragment, with the modifier it has, as a match counted from `day`.
+    pub fn single(&self, raw: &Raw, day: Date, notes: &mut Notes) -> Option<DateMatch> {
         let body = &*self.body;
-        let raw = apply_modifier(raw, body, floor);
         let mut say = |why: String| {
             notes.add(|| Diagnostic::new(body, raw.start, raw.end, raw.rule, why));
         };
@@ -428,8 +425,8 @@ impl Asked<'_> {
             confidence = confidence.min(YEAR_GUESSED);
         }
         let doubt = weekday_clash(&raw.spec, &range)
-            .or_else(|| shift_doubt(&raw, &range))
-            .or_else(|| part_of_day(&raw, body));
+            .or_else(|| shift_doubt(raw, &range))
+            .or_else(|| part_of_day(raw, body));
         if let Some(doubt) = doubt {
             confidence = confidence.min(DOUBTFUL);
             say(doubt);

@@ -46,9 +46,7 @@ pub fn substitute<E>(
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     for found in read(text).iter().filter(|m| m.confidence >= how.min_confidence) {
-        // Two that share a word: "May 2024 and later than June 2025".
-        let Some(between) = text.get(at..found.span.0) else { continue };
-        out.push_str(between);
+        out.push_str(&text[at..found.span.0]);
         out.push_str(&render(&found.range)?);
         at = found.span.1;
     }
@@ -91,8 +89,7 @@ fn annotate<E>(
         }
         let before = places.partition_point(|place| place.0 < end);
         let end = end + before.checked_sub(1).map_or(0, |last| places[last].1);
-        let Some(between) = text.get(at..end) else { continue };
-        out.push_str(between);
+        out.push_str(&text[at..end]);
         out.push_str(&format!(" ({dates})"));
         at = end;
     }
@@ -258,10 +255,9 @@ mod tests {
     }
 
     #[test]
-    fn two_dates_that_share_a_word_are_not_written_over_each_other() {
+    fn a_word_is_not_written_over_twice() {
         let out = rewrite("May 2024 and later than June 2025", false);
-        assert!(out.starts_with("May 2024 onwards"), "{out}");
-        assert!(!out.contains("onwards2025"), "{out}");
+        assert_eq!(out, "May 2024 and July 2025 onwards");
     }
 
     #[test]

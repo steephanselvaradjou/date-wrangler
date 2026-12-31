@@ -3,7 +3,7 @@
 use crate::connectors::{Diagnostic, Notes, Raw, RANGE_LEAD};
 use crate::date::Date;
 use crate::linking::unify;
-use crate::modifiers::apply_modifier;
+use crate::modifiers::{apply_modifier, Free};
 use crate::pipeline::{emit, weekday_clash, Asked, DOUBTFUL, TO_DATE_END, YEAR_GUESSED};
 use crate::resolve::{apply_mod, default_year_for, resolve, to_date_ending};
 use crate::spec::{Kind, Spec};
@@ -38,7 +38,7 @@ impl Asked<'_> {
     pub fn merge(
         &self,
         chain: &[Raw],
-        floor: usize,
+        free: Free,
         suspect: &mut Option<usize>,
         notes: &mut Notes,
     ) -> Option<DateMatch> {
@@ -85,7 +85,7 @@ impl Asked<'_> {
         };
         if to_date.is_some() {
             // "before YTD to March" is before that year to date, as "before YTD March" is.
-            let whole = apply_modifier(&Raw { end: b.end, ..a }, body, floor);
+            let whole = apply_modifier(&Raw { end: b.end, ..a }, body, free);
             if whole.spec.modifier.is_some() {
                 let bounded = apply_mod(merged, whole.spec.modifier, self.day).ok()?;
                 let span = (whole.start, whole.end);
@@ -103,7 +103,7 @@ impl Asked<'_> {
             confidence = confidence.min(DOUBTFUL);
             say(a.start, &clash);
         }
-        let window = back(body, a.start, 12).max(floor);
+        let window = back(body, a.start, 12).max(free.from);
         let lead = RANGE_LEAD.search(part(body, window, a.start), 0);
         let start = lead.map_or(a.start, |lead| window + lead.start());
         if adds_nothing(&first, &last) {

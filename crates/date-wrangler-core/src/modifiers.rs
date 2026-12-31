@@ -13,9 +13,18 @@ use crate::vocab::word_to_int;
 /// Enough for "one hundred and seventy-seven business days following".
 const COUNT_REACH: usize = 64;
 
+/// The part of the text that a date may take words from, so that no word is in two dates.
+#[derive(Clone, Copy, Debug)]
+pub struct Free {
+    /// Where the date before ends. In "0 MONTH BEFORE 1Q" the "before" is of the count on its left.
+    pub from: usize,
+    /// Where the words of the next date begin. In "May or prior YTD" the "prior" is of the YTD.
+    pub to: usize,
+}
+
 /// The date moved by a count written around it: "two weeks from 1 April", "1 April + 2 weeks", "15
 /// March minus 3 days". None when there is no such count.
-fn counted_on(raw: &Raw, text: &str, floor: usize) -> Option<Raw> {
+fn counted_on(raw: &Raw, text: &str, free: Free) -> Option<Raw> {
     let spec = raw.spec;
     let relative = spec.is_relative() && !a_day_from_today(&spec);
     if spec.shift.is_some() || spec.modifier.is_some() || relative {
@@ -25,7 +34,8 @@ fn counted_on(raw: &Raw, text: &str, floor: usize) -> Option<Raw> {
     let tail = after(text, raw.end, COUNT_REACH);
     let may_add = tail.trim_start_matches(is_space).starts_with(['+', 'p', 'P', 'm', 'M']);
     let (sign, found, start, end);
-    if let Some(after) = may_add.then(|| PLUS_COUNT.at(tail, 0)).flatten() {
+    let added = may_add.then(|| PLUS_COUNT.at(tail, 0)).flatten();
+    if let Some(after) = added.filter(|after| raw.end + after.end() <= free.to) {
         let minus = after.get(1)?.eq_ignore_ascii_case("minus");
         sign = if minus { -1 } else { 1 };
         (start, end) = (raw.start, raw.end + after.end());
@@ -34,7 +44,7 @@ fn counted_on(raw: &Raw, text: &str, floor: usize) -> Option<Raw> {
         // Counted on from a single day only: "two weeks from 1 April" is the 15th, but "a year from
         // March" may as well be the twelve months starting in March, and is left flagged as unread
         // rather than guessed.
-        let window = back(text, raw.start, COUNT_REACH).max(floor);
+        let window = back(text, raw.start, COUNT_REACH).max(free.from);
         let head = part(text, window, raw.start);
         if !names_a_day(&spec) || !COUNT_ON_HINT.is_in(head) {
             return None;
@@ -57,21 +67,17 @@ fn counted_on(raw: &Raw, text: &str, floor: usize) -> Option<Raw> {
 }
 
 /// Attach a leading or trailing modifier, extending the span over it.
-///
-/// `floor` is where the previous match ended. A prefix may not reach back past it, or two matches
-/// end up claiming the same words: in "0 MONTH BEFORE 1Q" the "before" belongs to the count on its
-/// left, and 1Q must not swallow it as a modifier.
-pub fn apply_modifier(raw: &Raw, text: &str, floor: usize) -> Raw {
-    if let Some(moved) = counted_on(raw, text, floor) {
+pub fn apply_modifier(raw: &Raw, text: &str, free: Free) -> Raw {
+    if let Some(moved) = counted_on(raw, text, free) {
         return moved;
     }
     let spec = raw.spec;
     let next = after(text, raw.end, 24);
-    if let Some((modifier, end)) = suffix_mod(next) {
+    if let Some((modifier, end)) = suffix_mod(next).filter(|(_, end)| raw.end + end <= free.to) {
         let spec = Spec { modifier: Some(modifier), ..spec };
         return Raw { spec, end: raw.end + end, ..*raw };
     }
-    let window = back(text, raw.start, 28).max(floor);
+    let window = back(text, raw.start, 28).max(free.from);
     let mut before = part(text, window, raw.start);
     // Past a "the": "since the last quarter" is open-ended.
     if let Some(article) = ARTICLE.search(before, 0) {
@@ -107,7 +113,7 @@ pub fn apply_modifier(raw: &Raw, text: &str, floor: usize) -> Raw {
     }
     // "from 15 March" runs onwards -- unless it says where it stops.
     let Some(from) = FROM_PREFIX.search(before, 0) else { return *raw };
-    if let Some(on) = FROM_FORWARD.end_at(next, 0) {
+    if let Some(on) = FROM_FORWARD.end_at(next, 0).filter(|on| raw.end + on <= free.to) {
         return Raw { end: raw.end + on, ..bounded(Mod::Since, from.start()) };
     }
     if names_a_day(&spec) && !DURATION_FROM.is_in(before) {
