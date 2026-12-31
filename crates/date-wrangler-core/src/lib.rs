@@ -24,6 +24,9 @@ mod format;
 #[cfg(feature = "tool")]
 mod json;
 mod linking;
+#[cfg(feature = "tool")]
+#[doc(hidden)]
+pub mod mcp;
 mod merging;
 mod modifiers;
 mod normalize;

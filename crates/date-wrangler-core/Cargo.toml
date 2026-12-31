@@ -13,7 +13,7 @@ exclude = ["/tests", "/examples"]
 [features]
 # Ranges and matches as JSON, the tool for AI agents, and what the command line does.
 tool = ["dep:serde_json"]
-# The command: `cargo install date-wrangler --features cli`.
+# The command and the MCP server: `cargo install date-wrangler --features cli`.
 cli = ["tool", "dep:jiff"]
 
 [dependencies]
@@ -30,4 +30,8 @@ serde_json = "1"
 
 [[bin]]
 name = "date-wrangler"
+required-features = ["cli"]
+
+[[bin]]
+name = "date-wrangler-mcp"
 required-features = ["cli"]
