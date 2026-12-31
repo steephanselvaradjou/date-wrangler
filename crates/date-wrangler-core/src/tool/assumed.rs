@@ -505,3 +505,76 @@ fn holidays_note(cfg: &Config) -> String {
          dates, to skip them."
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::Unit;
+    use super::*;
+
+    /// Texts where the shortcut could go wrong: each kind of setting, beside dates that it cannot
+    /// change, in spans, lists and comparisons.
+    const HARD: [&str; 33] = [
+        "Q3 FY24 and 15 March 2024",
+        "June of this fiscal year",
+        "15-20 June FY25",
+        "from April 2023 to the end of FY24",
+        "15 March to FY25",
+        "15 June 2024-25",
+        "03/04/2024 vs 13/04/2024",
+        "March and 24/03/04",
+        "jan, feb 24",
+        "jan 24 to mar 24",
+        "last week vs Saturday last week",
+        "last month and 15 March 2024",
+        "since March",
+        "5 business days ago and last week",
+        "Q1-Q3 FY24 vs Q1-Q3 FY23",
+        "YTD vs FYTD",
+        "the last month of the fiscal year",
+        "H1 2025 vs H1 2024",
+        "w.e.f. 1 April 2024",
+        "03–04–2024 and 03／04／2024",
+        "12/31/68 vs Q1 '85",
+        "the last day of FY2024",
+        "this fiscal quarter and fiscal QTD",
+        "this Friday and Monday through Friday",
+        "fiscal week 3 and month 3 of FY24",
+        "FYE 2024 vs fiscal year end",
+        "week 3 of jan",
+        "weeks 8 and 10 to 12",
+        "CW 12 2027 and last week",
+        "3 weeks ago, week 2",
+        "1/2/45 or March 24",
+        "last quarter and 2024-Q3",
+        "yesterday, 15.03.24 and FY25",
+    ];
+
+    #[test]
+    fn trying_a_setting_on_every_date_changes_no_answer() {
+        let day = Date::new(2026, 11, 16).unwrap();
+        let left_out: BTreeSet<&str> = SETTINGS.into_iter().collect();
+        let us = Config { date_order: DateOrder::Mdy, ..Config::default() };
+        let fiscal = Config { year_basis: Some(Basis::Fiscal), ..Config::default() };
+        for cfg in [Config::default(), us, fiscal] {
+            for text in HARD {
+                let found = parse(text, day, &cfg);
+                let relative = relative(text, day, &cfg, &found);
+                let answered = Answered {
+                    text,
+                    cfg: &cfg,
+                    found: &found,
+                    relative: &relative,
+                    left_out: &left_out,
+                    places: &Places::new(text, Unit::Bytes),
+                };
+                let mut read = Reads::new(text, day);
+                for tried in all_tried(&cfg) {
+                    let short = answered.changed_by(&tried, &mut read);
+                    let on_all = Tried { reach: Reach::All, ..tried };
+                    let long = answered.changed_by(&on_all, &mut read);
+                    assert_eq!(short, long, "{text}: {}", on_all.name);
+                }
+            }
+        }
+    }
+}

@@ -7,7 +7,7 @@ mod text;
 #[macro_use]
 mod types;
 mod beside;
-mod calendars;
+pub mod calendars;
 /// What the command does. It is here for the program itself, and for those of the other packages.
 #[cfg(feature = "tool")]
 #[doc(hidden)]
@@ -50,6 +50,21 @@ pub mod tool;
 mod tree;
 mod vocab;
 mod wrangler;
+
+pub use config::{
+    Config, DateOrder, FiscalCalendar, MonthNumber, Strictness, WeekNumbering, YearLabel,
+};
+pub use connectors::Diagnostic;
+pub use date::Date;
+pub use describe::describe;
+pub use error::{Error, ErrorKind, Result};
+pub use format::{as_phrase, format_iso, format_range, English, Formatter, Style, Words};
+pub use pipeline::YEAR_GUESSED;
+pub use resolve::period_of;
+pub use sql::{Folds, Literal, Quoting, SqlDialect};
+pub use substitute::{edits, substitute, Edit, Rewrite, MIN_CONFIDENCE};
+pub use types::{Anchor, Basis, DateMatch, DateRange, Grain, JoinedBy, Mod};
+pub use wrangler::{diagnose, parse, parse_one};
 
 #[cfg(all(test, feature = "tool"))]
 mod same_outputs;

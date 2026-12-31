@@ -4,7 +4,10 @@
 //! taken for each other here: that is how a bare "Q1" ends up in the wrong year.
 
 use crate::config::{FiscalCalendar, YearLabel};
-use crate::date::{add_months, check_year, Date};
+pub use crate::date::{
+    add_business_days, add_months, count_business_days, is_business_day, DEFAULT_WEEKEND,
+};
+use crate::date::{check_year, Date};
 use crate::error::{Error, Result};
 use crate::types::{Basis, DateRange, Grain};
 

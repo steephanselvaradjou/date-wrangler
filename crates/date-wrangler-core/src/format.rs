@@ -108,10 +108,43 @@ impl Default for Style {
     }
 }
 
+/// What writes the dates of a [`Formatter`] and puts them into its texts. A language can have its own
+/// `strftime`, with the names of the months in the user's language.
+pub trait Words {
+    type Error;
+
+    fn date(&self, pattern: &str, day: Date) -> std::result::Result<String, Self::Error>;
+
+    /// `template` with the two dates in it.
+    fn fill(
+        &self,
+        template: &str,
+        start: &str,
+        end: &str,
+    ) -> std::result::Result<String, Self::Error>;
+}
+
+/// The names of months and weekdays in English, wherever the program runs.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct English;
+
+impl Words for English {
+    type Error = Error;
+
+    fn date(&self, pattern: &str, day: Date) -> Result<String> {
+        strftime::write(pattern, day)
+    }
+
+    fn fill(&self, template: &str, start: &str, end: &str) -> Result<String> {
+        fill(template, start, end)
+    }
+}
+
 /// Writes ranges in a [`Style`].
 #[derive(Clone, Debug)]
-pub struct Formatter {
+pub struct Formatter<W = English> {
     style: Style,
+    words: W,
     /// Whether two days in a row are written differently.
     shows_days: bool,
 }
@@ -126,35 +159,45 @@ impl Formatter {
         for template in [closed, single, since, until, before, after, as_of] {
             fill(template, "", "")?;
         }
-        let on = |day| {
-            Date::new(2024, 3, day).map(|day| strftime::write(&style.date_format, day)).transpose()
-        };
-        let shows_days = on(15)? != on(16)?;
-        Ok(Formatter { style, shows_days })
+        Formatter::with(style, English)
     }
 
     pub fn write(&self, r: &DateRange) -> String {
+        // The style was tried when this was made.
+        self.try_write(r).unwrap_or_default()
+    }
+}
+
+impl<W: Words> Formatter<W> {
+    /// One that writes with `words`, whose errors come when it writes.
+    pub fn with(style: Style, words: W) -> std::result::Result<Formatter<W>, W::Error> {
+        let on = |day| {
+            Date::new(2024, 3, day).map(|day| words.date(&style.date_format, day)).transpose()
+        };
+        let shows_days = on(15)? != on(16)?;
+        Ok(Formatter { style, words, shows_days })
+    }
+
+    pub fn try_write(&self, r: &DateRange) -> std::result::Result<String, W::Error> {
         let s = &self.style;
         let honest = self.shows_days || whole_months(r);
         let pattern = s.day_format.as_ref().filter(|_| !honest).unwrap_or(&s.date_format);
-        // Both were tried when this was made.
-        let day = |day: Option<Date>| {
-            day.map_or(String::new(), |day| strftime::write(pattern, day).unwrap_or_default())
-        };
-        let start = day(r.start);
-        let end = day(if s.inclusive_end { r.end_inclusive() } else { r.end });
+        let day =
+            |day: Option<Date>| day.map_or(Ok(String::new()), |day| self.words.date(pattern, day));
+        let start = day(r.start)?;
+        let end = day(if s.inclusive_end { r.end_inclusive() } else { r.end })?;
         let (template, end) = match (r.start, r.end, r.modifier) {
-            (None, None, _) => return s.unbounded.clone(),
+            (None, None, _) => return Ok(s.unbounded.clone()),
             (_, _, Some(Mod::AsOf)) => (&s.as_of, end),
             (_, None, Some(Mod::After)) => (&s.after, end),
             (_, None, _) => (&s.since, end),
             // "before March" ends where March begins.
-            (None, _, Some(Mod::Before)) => (&s.before, day(r.end)),
+            (None, _, Some(Mod::Before)) => (&s.before, day(r.end)?),
             (None, _, _) => (&s.until, end),
             _ if start == end => (&s.single, end),
             _ => (&s.closed, end),
         };
-        fill(template, &start, &end).unwrap_or_default()
+        self.words.fill(template, &start, &end)
     }
 }
 

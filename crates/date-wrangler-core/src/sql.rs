@@ -154,6 +154,11 @@ impl SqlDialect {
         Ok(SqlDialect { quote_open, quote_close, literal, folds, quoting })
     }
 
+    /// The two marks, and the three ways that [`SqlDialect::new`] takes after them.
+    pub fn parts(&self) -> (&str, &str, Literal, Folds, Quoting) {
+        (&self.quote_open, &self.quote_close, self.literal, self.folds, self.quoting)
+    }
+
     fn preset(open: &str, close: &str, literal: Literal, folds: Folds) -> SqlDialect {
         let (quote_open, quote_close) = (open.into(), close.into());
         SqlDialect { quote_open, quote_close, literal, folds, quoting: Quoting::Needed }

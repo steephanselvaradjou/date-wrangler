@@ -220,11 +220,13 @@ impl Config {
         Ok(())
     }
 
-    pub(crate) fn effective_year_basis(&self) -> Basis {
+    /// `year_basis`, or what stands for it.
+    pub fn effective_year_basis(&self) -> Basis {
         self.year_basis.unwrap_or(self.bare_period_basis)
     }
 
-    pub(crate) fn effective_of_year_basis(&self) -> Basis {
+    /// `of_year_basis`, or what stands for it.
+    pub fn effective_of_year_basis(&self) -> Basis {
         self.of_year_basis.unwrap_or_else(|| self.effective_year_basis())
     }
 }

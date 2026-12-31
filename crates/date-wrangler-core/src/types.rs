@@ -449,3 +449,26 @@ impl fmt::Display for DateRange {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn units_are_counted_as_split_cuts_them() {
+        let grains =
+            [Grain::Year, Grain::Half, Grain::Quarter, Grain::Month, Grain::Week, Grain::Day];
+        for (year, month, day) in [(2024, 1, 31), (2024, 2, 29), (2025, 3, 15), (2025, 12, 1)] {
+            let start = Date::new(year, month, day).unwrap();
+            for length in [1, 27, 28, 29, 31, 59, 90, 92, 181, 366, 400, 800] {
+                let end = start.plus_days(length).unwrap();
+                for grain in grains {
+                    let range =
+                        DateRange::new(Some(start), Some(end), grain, Basis::Calendar).unwrap();
+                    let cut = range.split(grain).unwrap().len();
+                    assert_eq!(units(start, end, grain), cut as i64, "{range} {grain:?}");
+                }
+            }
+        }
+    }
+}

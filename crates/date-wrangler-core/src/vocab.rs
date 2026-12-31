@@ -315,3 +315,26 @@ pub fn ordinal_to_int(text: &str) -> Option<i64> {
         number(ending.filter(|n| n.ends_with(|c| digit(c).is_some())).unwrap_or(&low))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_count_is_read_in_words() {
+        for (words, count) in [
+            ("three", 3),
+            ("thirteen", 13),
+            ("twenty-five", 25),
+            ("ninety nine", 99),
+            ("a hundred", 100),
+            ("one hundred and eighty", 180),
+            ("two hundred five", 205),
+        ] {
+            assert_eq!(word_to_int(words), Some(count), "{words}");
+        }
+        for words in ["twenty-a", "hundred", "one hundred and many", "many"] {
+            assert_eq!(word_to_int(words), None, "{words}");
+        }
+    }
+}

@@ -39,19 +39,39 @@ pub fn substitute<E>(
     how: Rewrite,
     render: impl Fn(&DateRange) -> Result<String, E>,
 ) -> Result<String, E> {
+    let mut out = String::with_capacity(text.len() * 2);
+    let mut at = 0;
+    for edit in edits(text, today, cfg, how, render)? {
+        out.push_str(&text[at..edit.span.0]);
+        out.push_str(&edit.dates);
+        at = edit.span.1;
+    }
+    out.push_str(&text[at..]);
+    Ok(out)
+}
+
+/// Dates to be written in place of a part of a text, which is empty where they are only added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub span: (usize, usize),
+    pub dates: String,
+}
+
+/// What [`substitute`] changes, in order. It is for a text of another language, which may hold what
+/// Rust's text cannot, such as half a surrogate pair: with these all the rest of it stays as it is.
+pub fn edits<E>(
+    text: &str,
+    today: Date,
+    cfg: &Config,
+    how: Rewrite,
+    render: impl Fn(&DateRange) -> Result<String, E>,
+) -> Result<Vec<Edit>, E> {
     let read = |text: &str| parse(text, today, cfg);
     if how.keep_text {
         return annotate(text, how.min_confidence, &render, &read);
     }
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for found in read(text).iter().filter(|m| m.confidence >= how.min_confidence) {
-        out.push_str(&text[at..found.span.0]);
-        out.push_str(&render(&found.range)?);
-        at = found.span.1;
-    }
-    out.push_str(&text[at..]);
-    Ok(out)
+    let sure = read(text).into_iter().filter(|m| m.confidence >= how.min_confidence);
+    sure.map(|m| Ok(Edit { span: m.span, dates: render(&m.range)? })).collect()
 }
 
 /// Brackets that have a phrase's dates in them already are put aside, and the rest is read without
@@ -62,7 +82,7 @@ fn annotate<E>(
     min_confidence: f64,
     render: &impl Fn(&DateRange) -> Result<String, E>,
     read: &impl Fn(&str) -> Vec<DateMatch>,
-) -> Result<String, E> {
+) -> Result<Vec<Edit>, E> {
     let removed = annotations_in(text, render, read)?;
     // Where each was, in the text without them, and how long they are up to there.
     let mut gone = 0;
@@ -75,8 +95,7 @@ fn annotate<E>(
         })
         .collect();
     let annotated: HashSet<usize> = places.iter().map(|place| place.0).collect();
-    let mut out = String::with_capacity(text.len() * 2);
-    let mut at = 0;
+    let mut out = vec![];
     for found in read(&without(text, &removed)) {
         // "week 2," has its comma, and the brackets go before it.
         let end = found.span.0 + found.text.trim_end_matches([' ', '\t', ',']).len();
@@ -89,11 +108,8 @@ fn annotate<E>(
         }
         let before = places.partition_point(|place| place.0 < end);
         let end = end + before.checked_sub(1).map_or(0, |last| places[last].1);
-        out.push_str(&text[at..end]);
-        out.push_str(&format!(" ({dates})"));
-        at = end;
+        out.push(Edit { span: (end, end), dates: format!(" ({dates})") });
     }
-    out.push_str(&text[at..]);
     Ok(out)
 }
 
