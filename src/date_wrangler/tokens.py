@@ -147,6 +147,10 @@ class Declined(ValueError):
 # ---------------------------------------------------------------------------
 
 
+#: How many years on the second year of "1 Apr, 24 to 31 Mar, 25 inclusive" may be.
+_YEARS_A_SPAN_RUNS = 5
+
+
 class _Pieces:
     """The tokens, with the small questions every rule asks of them."""
 
@@ -418,7 +422,8 @@ class _Pieces:
     def runs_to_a_day(self, i: int) -> bool:
         """Two digits at token ``i``, joined to another date, that are a day before that one's:
         the 24 of "24-26 December" and "24 and 25 December". Not where that date has its year
-        in two digits as well, "24 to 28 April, 24"."""
+        in two digits as well, "24 to 28 April, 24": at the end of a clause, or whatever comes
+        after it if it is that year or one soon after, "24 to 31 Jan, 24 Opening balance"."""
         j = i + 2 + (1 if self.is_(i + 2, "the") else 0)
         first, second = _two_digits(self.toks[i]), self.day(j)
         if first is None or second is None or not first < second:
@@ -429,8 +434,11 @@ class _Pieces:
         k += 1  # past the month
         if self.is_(k, ","):
             k += 1
-        year = self.at(k)
-        return year is None or _two_digits(year) is None or not self.ends_clause(k + 1)
+        said = self.at(k)
+        year = None if said is None else _two_digits(said)
+        if year is None:
+            return True
+        return not (self.ends_clause(k + 1) or 0 <= year - first <= _YEARS_A_SPAN_RUNS)
 
     def day_of_a_month(self, i: int) -> bool:
         """A day at token ``i`` with its month straight after it -- "20 April", "20-Apr",
@@ -762,11 +770,6 @@ def _days_list(p: _Pieces, i: int, cfg: WranglerConfig) -> _Read | None:
     the 20th run to the end of 2024."""
     if p.day(i) is None:
         return None
-    # Not a number after a month and a comma, which is a count: "on 15 Mar, 24 and 25 more".
-    # Unless it runs on to a day with its month: "5 December, 24 and 25 December".
-    after_a_month = p.is_(i - 1, ",") and p.month(i - 2) is not None
-    if after_a_month and not (p.day_of_a_month(i + 2) and p.runs_to_a_day(i)):
-        return None
     last = _last_listed(p, i)
     if last == i:
         return None
@@ -775,6 +778,12 @@ def _days_list(p: _Pieces, i: int, cfg: WranglerConfig) -> _Read | None:
     if month is None:
         return None
     days = _listed(p, i)
+    if p.is_(i - 1, ",") and p.month(i - 2) is not None:
+        # After a month and a comma a number may be a count, "on 15 Mar, 24 and 2 April", but
+        # not where the days run on in order: "5 December, 24, 25 and 26 December".
+        numbers = [p.day(d) or 0 for d in days]
+        if any(a >= b for a, b in zip(numbers, numbers[1:], strict=False)):
+            return None
     j = k + 2 if p.dot_after_month(k) else k + 1
     year_read = _year_of_day(p, j, cfg) or (None, None, None, j)
     parts = _list_parts(p, days, month, year_read, sure=not p.toks[i].low.isdigit())

@@ -78,3 +78,38 @@ def test_each_date_of_a_list_takes_the_year_written_beside_it(text: str, starts:
     """REGRESSION: each took the last year of the list: "Nov & Dec 2026 & Jan 2027" had a
     November of 2027."""
     assert _starts(text) == starts
+
+
+JOINS = [" to ", " - ", "-", " till ", " until ", " through "]
+AFTER = [
+    "", ".", " inclusive", " (approved)", " at Goa", ", 2 nights", ", total", " was paid",
+    "\t500", " | paid", "\nOpening balance 500", "- rent", ": closed", " orders",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("comma", [", ", " "])
+@pytest.mark.parametrize("after", AFTER)
+def test_a_span_with_two_digit_years_whatever_comes_after_it(after: str, comma: str):
+    """REGRESSION: "1 Jan, 24 to 31 Jan, 24 Opening balance" was 1 January and the 24th to
+    the 31st of this one: the last year was looked for at the end of a clause alone."""
+    for join in JOINS:
+        text = f"Statement period: 1 Jan, 24{join}31 Jan{comma}24{after}"
+        assert _dates(text) == [("2024-01-01", "2024-02-01")], text
+        text = f"valid 1 Apr, 24{join}31 March{comma}25{after}"
+        assert _dates(text) == [("2024-04-01", "2025-04-01")], text
+
+
+@pytest.mark.parametrize("after", ["", ".", " (shut)", ": closed", " for leave", "\nThanks"])
+@pytest.mark.parametrize("join", ["-", " - ", " to "])
+def test_two_runs_of_days_whatever_comes_after_them(join: str, after: str):
+    for first, last in ((10, 12), (12, 24), (20, 31), (24, 26)):
+        text = f"Closed 1{join}5 December, {first}{join}{last} December{after}"
+        end = "2027-01-01" if last == 31 else f"2026-12-{last + 1}"
+        assert _dates(text) == [("2026-12-01", "2026-12-06"), (f"2026-12-{first}", end)], text
+
+
+def test_every_day_of_a_longer_list_after_a_comma():
+    days = ["2026-12-05", "2026-12-24", "2026-12-25", "2026-12-26"]
+    assert _starts("Closed 5 December, 24, 25 and 26 December") == days
+    assert _starts("Closed 5 December, 24th, 25th and 26th December") == days
+    assert _starts("5 December, 24, and 25 December") == days[:3]
