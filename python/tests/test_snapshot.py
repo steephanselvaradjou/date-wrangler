@@ -83,6 +83,10 @@ PHRASES = [
     "since March", "since March 2024", "before 2024", "after FY24", "until March 2024",
     "from Q1 onwards", "up to March 2024", "as of 31 March 2024", "March 2024 onwards",
     "on or after 1 April", "on or before 31 March", "no later than Friday",
+    # the same after a bracket, a quote or another sign; "stand-by" and "before/after" bound nothing
+    "sales (before March)", "orders (since 1 April)", "\"until March 2024\"", "[after FY24]",
+    "due:by 31 March", "on/after 1 April", "filed (on/before 31 March)", "sales—since March",
+    "the stand-by March 2024 rota", "before/after March 2024", "(from April to June 2024)",
     # idioms
     "day before yesterday", "day after tomorrow", "EOD", "EOM", "COB Friday",
     # realistic phrasings, written without the library in mind

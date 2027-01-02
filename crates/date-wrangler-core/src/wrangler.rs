@@ -467,4 +467,55 @@ mod tests {
             assert!(found[0].ends_with(": 2025-04-01 .. 2025-06-30 (91 days)"), "{gap}: {found:?}");
         }
     }
+
+    /// REGRESSION: "sales (before March)" was March itself.
+    #[test]
+    fn a_bounding_word_counts_after_any_sign() {
+        let bounds = [
+            ("since March", "2026-03-01 onwards"),
+            ("before March", "up to 2026-02-28"),
+            ("until March", "up to 2026-03-31"),
+            ("after 1 April", "2026-04-02 onwards"),
+            ("by 31 March", "up to 2026-03-31"),
+            ("on or after 1 April", "2026-04-01 onwards"),
+            ("on/after 1 April", "2026-04-01 onwards"),
+            ("on/before 31 March", "up to 2026-03-31"),
+            ("w.e.f. 1 April", "2026-04-01 onwards"),
+            ("wef 1 April", "2026-04-01 onwards"),
+            ("pre-2012", "up to 2011-12-31"),
+        ];
+        for (phrase, range) in bounds {
+            for lead in [
+                "", "(", "sales (", "[", "\"", "“", "'", "‘", "*", "`", "- ", "- -", "due:",
+                "due,", "x;", "<b>",
+            ] {
+                let found = read(&format!("{lead}{phrase})"));
+                assert_eq!(found, [format!("{phrase}: {range}")], "{lead}{phrase}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_dash_may_stand_before_since() {
+        assert_eq!(read("sales—since March"), ["since March: 2026-03-01 onwards"]);
+        assert_eq!(read("sales–before March"), ["before March: up to 2026-02-28"]);
+    }
+
+    /// A word with a hyphen or a stroke in it is another word.
+    #[test]
+    fn a_part_of_a_word_bounds_nothing() {
+        for lead in [
+            "stand-by",
+            "follow-through",
+            "before/after",
+            "before-after",
+            "before-and-after",
+            "lay_by",
+            "hereafter",
+            "Goodby",
+        ] {
+            let found = read(&format!("the {lead} March 2024 sales"));
+            assert_eq!(found, ["March 2024: 2024-03-01 .. 2024-03-31 (31 days)"], "{lead}");
+        }
+    }
 }

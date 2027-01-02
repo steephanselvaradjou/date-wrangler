@@ -1,4 +1,4 @@
-use crate::pattern::Pattern;
+use crate::pattern::{is_word, Pattern};
 use crate::spec::{Kind, Spec};
 use crate::text::{after, before, is_space, joined, Text};
 use crate::types::Mod;
@@ -151,11 +151,11 @@ pattern! {
 pub static MOD_PREFIXES: [(&str, Mod); 9] = [
     (r"\bas\s+(?:of|on|at)\s+$", Mod::AsOf),
     (
-        r"\b(?:(?:on|in)\s+(?:or|and)\s+after|not\s+before|no[t]?\s+earlier\s+than|from\s+and\s+including|as\s+from|with\s+effect\s+from|w\.?\s?e\.?\s?f)\.?\s+$",
+        r"\b(?:(?:on|in)\s+(?:or|and)\s+after|on\s*/\s*after|not\s+before|no[t]?\s+earlier\s+than|from\s+and\s+including|as\s+from|with\s+effect\s+from|w\.?\s?e\.?\s?f)\.?\s+$",
         Mod::Since,
     ),
     (
-        r"\b(?:(?:on|in)\s+(?:or|and)\s+before|not\s+after|no[t]?\s+later\s+than|(?:up\s+to|until|till)\s+and\s+including|by)\s+$",
+        r"\b(?:(?:on|in)\s+(?:or|and)\s+before|on\s*/\s*before|not\s+after|no[t]?\s+later\s+than|(?:up\s+to|until|till)\s+and\s+including|by)\s+$",
         Mod::Until,
     ),
     (r"\b(?:since|(?:starting|beginning|commencing)(?:\s+(?:from|in|on|with))?)\s+$", Mod::Since),
@@ -421,7 +421,7 @@ pub fn suffix_mod(after: &str) -> Option<(Mod, usize)> {
 
 /// The words that the prefixes can end in. Most dates follow some other word -- "in", "for", a
 /// measure -- and need no search at all.
-const PREFIX_LAST_WORDS: [&str; 31] = [
+const PREFIX_LAST_WORDS: [&str; 34] = [
     // "w.e. f." and "w e f", spaced as people type it.
     "of",
     "on",
@@ -436,6 +436,9 @@ const PREFIX_LAST_WORDS: [&str; 31] = [
     "by",
     "e.f",
     "f",
+    "ef",
+    "w.ef",
+    "we.f",
     "since",
     "starting",
     "beginning",
@@ -463,17 +466,34 @@ pub struct Bound<'t> {
     pub words: &'t str,
 }
 
+/// Words that end no word with a hyphen, as "by" does in "stand-by": here it was a dash, "sales—since
+/// March".
+const AFTER_A_DASH: [&str; 5] = ["since", "until", "till", "before", "after"];
+
+/// Whether a bounding word ends `before`, whatever sign stands in front of it: "(since", "due:by".
+/// REGRESSION: only a blank could, and "sales (before March)" was March itself. A part of a word is
+/// none, as in "stand-by", "before/after" and "before-and-after".
+fn ends_in_a_bounding_word(before: &str) -> bool {
+    let Some(last) = before.split(is_space).rfind(|w| !w.is_empty()) else { return false };
+    let last = last.trim_end_matches('.').to_lowercase();
+    PREFIX_LAST_WORDS.iter().any(|word| {
+        let Some(lead) = last.strip_suffix(word) else { return false };
+        let joined = |sign| lead.strip_suffix(sign).filter(|rest| rest.ends_with(is_word));
+        if let Some(rest) = joined('-') {
+            return AFTER_A_DASH.contains(word)
+                && !rest.contains('-')
+                && !PREFIX_LAST_WORDS.contains(&rest);
+        }
+        let on = |rest: &str| rest.strip_suffix("on").is_some_and(|lead| !lead.ends_with(is_word));
+        joined('/').is_none_or(on) && !lead.ends_with(is_word)
+    })
+}
+
 pub fn prefix_mod(before: &str) -> Option<Bound<'_>> {
     // "pre-2012" and "post-2012" end in a hyphen.
-    if !before.ends_with('-') {
-        if !before.ends_with(is_space) {
-            return None;
-        }
-        let last = before.split(is_space).rfind(|w| !w.is_empty())?;
-        let last = last.trim_end_matches('.').to_lowercase();
-        if !PREFIX_LAST_WORDS.contains(&last.as_str()) {
-            return None;
-        }
+    let blank = before.ends_with(is_space) && ends_in_a_bounding_word(before);
+    if !blank && !before.ends_with('-') {
+        return None;
     }
     let found = MOD_PREFIX_ANY.search(before, 0)?;
     let which = (0..MOD_PREFIXES.len()).find(|i| found.span(i + 1).is_some())?;

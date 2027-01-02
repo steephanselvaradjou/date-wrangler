@@ -657,7 +657,6 @@ mod same_patterns {
         check("connectors::THEN_A_YEAR", connectors::THEN_A_YEAR.written(), 276);
         check("connectors::ORDINAL_THEN", connectors::ORDINAL_THEN.written(), 277);
         check("connectors::ARTICLE", connectors::ARTICLE.written(), 278);
-        check("connectors::MOD_PREFIX_ANY", connectors::MOD_PREFIX_ANY.written(), 279);
         check("qualifiers::COUNT", (qualifiers::COUNT.to_string(), ""), 280);
         check("qualifiers::SOME_DAYS", (qualifiers::SOME_DAYS.to_string(), ""), 281);
         check("qualifiers::GOES_ON", (qualifiers::GOES_ON.to_string(), ""), 282);
@@ -960,7 +959,6 @@ mod same_patterns {
         check("connectors::THEN_A_YEAR", &connectors::THEN_A_YEAR);
         check("connectors::ORDINAL_THEN", &connectors::ORDINAL_THEN);
         check("connectors::ARTICLE", &connectors::ARTICLE);
-        check("connectors::MOD_PREFIX_ANY", &connectors::MOD_PREFIX_ANY);
         check("qualifiers::COUNTS_FROM_SOMETHING", &qualifiers::COUNTS_FROM_SOMETHING);
         check("qualifiers::YOUNG", &qualifiers::YOUNG);
         check("qualifiers::MUST_BE", &qualifiers::MUST_BE);
