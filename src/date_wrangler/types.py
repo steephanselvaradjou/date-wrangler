@@ -10,9 +10,10 @@ from __future__ import annotations
 import calendar
 import re
 from collections.abc import Collection, Iterator, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import date, timedelta
 from enum import Enum
+from itertools import zip_longest
 
 from .arith import DEFAULT_WEEKEND, DateRangeOverflow, add_months, count_business_days
 
@@ -203,6 +204,9 @@ class SqlDialect:
     #: Quote identifiers "always", or only when "needed". Needed is the safe default --
     #: see :meth:`identifier`.
     quoting: str = "needed"
+    #: How ``quote_close`` is written inside of a quoted name: "doubled", as standard SQL has it,
+    #: or after a "backslash", as BigQuery does.
+    escapes: str = "doubled"
 
     def __post_init__(self) -> None:
         if self.literal not in ("plain", "date", "cast"):
@@ -214,6 +218,10 @@ class SqlDialect:
         if self.quoting not in ("always", "needed"):
             raise ValueError(
                 f"SqlDialect.quoting must be always/needed, got {self.quoting!r}"
+            )
+        if self.escapes not in ("doubled", "backslash"):
+            raise ValueError(
+                f"SqlDialect.escapes must be doubled/backslash, got {self.escapes!r}"
             )
         if bool(self.quote_open) != bool(self.quote_close):
             raise ValueError("SqlDialect needs both quote characters, or neither")
@@ -250,7 +258,10 @@ class SqlDialect:
             part = part.upper() if self.folds == "upper" else (
                 part.lower() if self.folds == "lower" else part
             )
-        inner = part.replace(self.quote_close, self.quote_close * 2)
+        if self.escapes == "backslash":
+            inner = part.replace("\\", "\\\\").replace(self.quote_close, "\\" + self.quote_close)
+        else:
+            inner = part.replace(self.quote_close, self.quote_close * 2)
         return f"{self.quote_open}{inner}{self.quote_close}"
 
     def date_literal(self, day: date) -> str:
@@ -310,7 +321,7 @@ class SqlDialect:
 
     @classmethod
     def bigquery(cls) -> SqlDialect:
-        return cls("`", "`", "date")
+        return cls("`", "`", "date", escapes="backslash")
 
     @classmethod
     def databricks(cls) -> SqlDialect:
@@ -330,6 +341,16 @@ class SqlDialect:
     @classmethod
     def sqlite(cls) -> SqlDialect:
         return cls('"', '"', "plain")
+
+
+def _restore(self: SqlDialect, state: Sequence[str]) -> None:
+    """From a pickle, where one of 2.8.0 has no ``escapes``, its last field."""
+    for one, value in zip_longest(fields(self), state, fillvalue="doubled"):
+        object.__setattr__(self, one.name, value)  # type: ignore[union-attr]
+
+
+# Here and not in the class, where Python 3.10 puts its own in its place.
+SqlDialect.__setstate__ = _restore  # type: ignore[attr-defined]
 
 
 #: What :meth:`DateRange.sql` uses when none is given: exactly the previous output.

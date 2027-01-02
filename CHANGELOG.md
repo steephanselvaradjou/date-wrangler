@@ -90,6 +90,12 @@ The full notes for each release, with examples, are on the
   `than`, `last year Q1` was all of last year and this year's Q1. It still is where the sentence
   goes on, as in `compared to last year Q1 showed growth`, unless a quarter of another year is
   set against it: `this year Q1 vs last year Q1 sales`.
+- `SqlDialect.bigquery()` writes a backtick inside a column name after a backslash, and a
+  backslash twice, as BigQuery reads them. The backtick was doubled, as in MySQL, so a name with
+  both signs could end early. Only names with one of the two are written differently. For an
+  engine with no preset there is `SqlDialect(..., escapes="backslash")`; `"doubled"` is the
+  default. Take column names from your own code or an allow-list, as before, and never from a
+  user.
 
 ## 2.8.0 — 2026-12-29
 

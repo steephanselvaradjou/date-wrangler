@@ -135,7 +135,8 @@ Presets: `.plain()` (the default), `.ansi()`, `.postgres()`, `.redshift()`, `.or
 `.snowflake()`, `.hana()`, `.tsql()`, `.fabric()`, `.mysql()`, `.bigquery()`,
 `.databricks()`, `.sqlite()`. They are shorthand for a few independent choices — quote
 characters, literal style, which case the engine `folds` unquoted names to, and
-`quoting="needed"` or `"always"` — so an engine with no preset is still expressible.
+`quoting="needed"` or `"always"`, and whether a quote character inside a name `escapes` by being
+`"doubled"` or after a `"backslash"` — so an engine with no preset is still expressible.
 
 | Engine | Name | Date |
 |---|---|---|
@@ -165,7 +166,7 @@ not a query.
 
 The column name is a different matter. It is yours, and it goes into the text as you gave
 it: with the default `.plain()` dialect it is not quoted or checked at all, and with a
-quoting dialect it is quoted, with any quote character inside it doubled. Pass a column name
+quoting dialect it is quoted, with any quote character inside it escaped. Pass a column name
 from your own code or an allow-list, never from user input. If your codebase sends every
 value as a bound parameter, skip `.sql()` and bind the bounds yourself. The half-open
 shape is the part that matters:
