@@ -31,3 +31,10 @@ test("the README names the wasm-bindgen that the core is built with, and no vers
   assert.ok(!readme.includes(JSON.parse(read("../package.json")).version));
   assert.doesNotMatch(readme, /\]\((?!https:\/\/)/, "npm shows no relative link");
 });
+
+test("the methods that the README only names are there", () => {
+  const [, names] = /There are also (.*?), and `calendars`/s.exec(readme);
+  const methods = [...names.matchAll(/`(\w+)`/g)].map((m) => m[1]);
+  assert.ok(methods.length >= 9);
+  for (const name of methods) assert.equal(typeof dw.DateRange.prototype[name], "function", name);
+});

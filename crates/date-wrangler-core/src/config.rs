@@ -14,9 +14,12 @@ named! {
     /// 4 March in the US. What can only be read one way -- ISO, or a part above 12 -- is read so.
     #[derive(Default)]
     DateOrder {
+        /// Day, month, year.
         #[default]
         Dmy = "DMY",
+        /// Month, day, year.
         Mdy = "MDY",
+        /// Year, month, day.
         Ymd = "YMD",
     }
 }
@@ -27,8 +30,10 @@ named! {
     /// an apostrophe, four digits or anything above 31 a year.
     #[derive(Default)]
     MonthNumber {
+        /// `jan 24` is 24 January.
         #[default]
         Day = "day",
+        /// `jan 24` is January 2024.
         Year = "year",
     }
 }
@@ -41,8 +46,10 @@ named! {
     /// `WEEKNUM`. `2026-W10`, `CW10`, `KW 10` and `ISO week 10` are ISO weeks under either.
     #[derive(Default)]
     WeekNumbering {
+        /// The one with the year's first Thursday.
         #[default]
         Iso = "iso",
+        /// The one with 1 January.
         January1 = "january_1",
     }
 }
@@ -52,8 +59,10 @@ named! {
     /// to March 2024 by its end (India, the UK, Australia), and begins in 2024 by its start.
     #[derive(Default)]
     YearLabel {
+        /// The year that it ends in.
         #[default]
         EndYear = "end_year",
+        /// The year that it starts in.
         StartYear = "start_year",
     }
 }
@@ -63,9 +72,12 @@ named! {
     /// of a period, and "greedy" takes any.
     #[derive(Default)]
     Strictness {
+        /// Only with a year or another sign of a period.
         Strict = "strict",
+        /// Where the words around it do not speak against it.
         #[default]
         Balanced = "balanced",
+        /// Always.
         Greedy = "greedy",
     }
 }
@@ -84,6 +96,7 @@ impl Default for FiscalCalendar {
 }
 
 impl FiscalCalendar {
+    /// An error if `start_month` is not one from 1 to 12.
     pub fn new(start_month: i64, label_by: YearLabel) -> Result<FiscalCalendar> {
         if !(1..=12).contains(&start_month) {
             return Err(Error::value(format!(
@@ -93,11 +106,12 @@ impl FiscalCalendar {
         Ok(FiscalCalendar { start_month, label_by })
     }
 
-    /// April to March, named by its end, as in the UK.
+    /// April to March, named by the year it ends in.
     pub fn india() -> FiscalCalendar {
         FiscalCalendar::default()
     }
 
+    /// April to March, named by the year it ends in.
     pub fn uk() -> FiscalCalendar {
         FiscalCalendar::default()
     }
@@ -112,14 +126,17 @@ impl FiscalCalendar {
         FiscalCalendar { start_month: 10, ..FiscalCalendar::default() }
     }
 
+    /// January to December.
     pub fn calendar() -> FiscalCalendar {
         FiscalCalendar { start_month: 1, ..FiscalCalendar::default() }
     }
 
+    /// 1 for January to 12 for December.
     pub fn start_month(&self) -> i64 {
         self.start_month
     }
 
+    /// Which year names it.
     pub fn label_by(&self) -> YearLabel {
         self.label_by
     }
@@ -129,6 +146,7 @@ impl FiscalCalendar {
         self.start_month == 1
     }
 
+    /// The month it ends with.
     pub fn end_month(&self) -> i64 {
         if self.start_month == 1 {
             12
@@ -146,8 +164,23 @@ impl fmt::Display for FiscalCalendar {
 }
 
 /// How dates are read. Passed with each call, so that one program can serve several companies.
+///
+/// Name what differs and take the rest from the default, as a later version may have more settings:
+///
+/// ```
+/// use date_wrangler::{Basis, Config, FiscalCalendar};
+///
+/// let config = Config {
+///     fiscal: FiscalCalendar::us_federal(),
+///     year_basis: Some(Basis::Fiscal),
+///     ..Config::default()
+/// };
+/// config.check()?; // no weekday 9, and no weekend of all seven days
+/// # Ok::<(), date_wrangler::Error>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Config {
+    /// The fiscal year: April to March by default, named by the year it ends in.
     pub fiscal: FiscalCalendar,
     /// What `year_basis` is where that is not set.
     pub bare_period_basis: Basis,
@@ -159,17 +192,21 @@ pub struct Config {
     pub year_basis: Option<Basis>,
     /// Where the edges of "last month" are, if the words do not say.
     pub anchor: Anchor,
+    /// How `03/04/2024` is read: 3 April by default.
     pub date_order: DateOrder,
+    /// What the 24 of `jan 24` is: a day by default.
     pub month_number: MonthNumber,
     /// Two digits up to this are a year 20xx, and above it 19xx.
     pub two_digit_pivot: i64,
     /// Monday is 0 and Sunday 6.
     pub week_starts_on: i64,
+    /// Which week is week 1: that of ISO 8601 by default.
     pub week_numbering: WeekNumbering,
     /// The days that are not worked, Monday being 0.
     pub weekend: Vec<i64>,
-    /// Given and never guessed: see `is_business_day`.
+    /// Given and never guessed: see [`is_business_day`](crate::calendars::is_business_day).
     pub holidays: BTreeSet<Date>,
+    /// How eagerly the bare name of a month is taken for one.
     pub strictness: Strictness,
 }
 
@@ -194,7 +231,8 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Whether every setting can be, by name if one cannot.
+    /// An error that names the setting if there is one that cannot be. The functions that read do not
+    /// ask, so call this on settings that come from elsewhere.
     pub fn check(&self) -> Result<()> {
         if !(0..=6).contains(&self.week_starts_on) {
             return Err(Error::value(format!(

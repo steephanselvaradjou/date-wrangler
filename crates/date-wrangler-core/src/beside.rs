@@ -59,7 +59,6 @@ pattern! {
 }
 pattern! { WEEK_THEN_A_WORD (i) = r"[ \t]*(?:week|wk)s?\s*\d{{1,2}}[ \t]+\w" }
 pattern! { A_WEEK_NEXT (i) = r"\s*(?:week|wk)s?\s*\d" }
-pattern! { HASHES = r"[ \t]*(#*)" }
 pattern! { SAYS_WEEK (i) = r"(?:week|wk)s?\s*\d|\d" }
 pattern! { WORD (i) = "[a-z]+" }
 pattern! {

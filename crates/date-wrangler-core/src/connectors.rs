@@ -9,9 +9,13 @@ use crate::vocab::{
 /// A fragment that looked like a date but could not be resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
+    /// The words, as they were given.
     pub text: String,
+    /// Where they begin and end in what was given, in bytes.
     pub span: (usize, usize),
+    /// The name of the rule that they looked like.
     pub rule: &'static str,
+    /// Why they were not read, for people.
     pub reason: String,
 }
 

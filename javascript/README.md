@@ -80,8 +80,8 @@ DateRange.fromJSON(JSON.parse(JSON.stringify(range))).equals(range);    // true
 ```
 
 `sql` writes the dates, which hold nothing but digits and hyphens, and the column as you gave it: take that from your
-own program and never from a user. There are also `shift`, `intersect`, `union`, `hull`, `difference`, `overlaps`,
-`clamp` and `iterDays`, and `calendars` has the arithmetic itself, such as `calendars.addBusinessDays`.
+own program and never from a user. There are also `shift`, `intersection`, `union`, `hull`, `difference`, `overlaps`,
+`covers`, `clamp` and `iterDays`, and `calendars` has the arithmetic itself, such as `calendars.addBusinessDays`.
 
 ## Why something was not read
 

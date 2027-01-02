@@ -1,3 +1,5 @@
+//! The tool for AI agents, served over MCP.
+
 use std::io;
 use std::process::ExitCode;
 

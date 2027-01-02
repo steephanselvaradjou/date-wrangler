@@ -21,29 +21,28 @@ use regex_syntax::hir::Hir;
 use crate::needs::Needs;
 use crate::tree::{tree, whole, For};
 
+/// How many steps a search may take before `fancy-regex` gives up. It would then find nothing where
+/// there may be something, as at the end of a long document, and nobody would know: so it never does.
+/// The tests have a limit, which shows a pattern that takes too many. One that cannot be lifted is
+/// that of its stack: a phrase with over a million blanks in it may be read in part.
+const STEPS: usize = if cfg!(test) { 10_000_000 } else { usize::MAX };
+
 thread_local! {
     /// Whether an engine has given up since `certain` began.
     static GAVE_UP: Cell<bool> = const { Cell::new(false) };
 }
 
-/// What `work` answers. None if an engine gave up meanwhile, as `fancy-regex` does after a million
-/// steps: it then finds nothing where there may be something, so the answer may be wrong.
-///
-/// What gave up inside of an inner `certain` is that one's to report.
+/// What `work` answers. None if an engine gave up meanwhile.
+#[cfg(test)]
 pub fn certain<T>(work: impl FnOnce() -> T) -> Option<T> {
-    let outer = GAVE_UP.replace(false);
+    GAVE_UP.set(false);
     let answer = work();
-    (!GAVE_UP.replace(outer)).then_some(answer)
-}
-
-/// Let the `certain` around this know that something in it is not.
-pub fn gave_up() {
-    GAVE_UP.set(true);
+    (!GAVE_UP.get()).then_some(answer)
 }
 
 fn known<T: Default>(found: Result<T, fancy_regex::Error>) -> T {
     found.unwrap_or_else(|_| {
-        gave_up();
+        GAVE_UP.set(true);
         T::default()
     })
 }
@@ -532,7 +531,9 @@ fn compile_from_text(source: &Source, how: How, words: Words, ends: bool) -> Eng
         text = format!(r"\A(?:{text})\z");
     }
     let engine = if AROUND.iter().any(|a| text.contains(a)) {
-        fancy_regex::Regex::new(&text)
+        fancy_regex::RegexBuilder::new(&text)
+            .backtrack_limit(STEPS)
+            .build()
             .map(|regex| Engine::LooksAround(Box::new(regex)))
             .map_err(|e| e.to_string())
     } else {

@@ -97,12 +97,6 @@ impl Normalized<'_> {
         };
         (first.0, if end > start { places[end - 1].1 } else { first.0 })
     }
-
-    /// The original text of a part of `text`.
-    pub fn slice_original(&self, start: usize, end: usize) -> &str {
-        let (start, end) = self.to_original(start, end);
-        &self.original[start..end]
-    }
 }
 
 /// `text` with the variants that editors and spreadsheets write as a date is typed: `-` for a

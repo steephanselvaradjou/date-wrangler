@@ -73,15 +73,23 @@ pub fn as_phrase(r: &DateRange) -> std::result::Result<String, Infallible> {
 /// twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Style {
+    /// How a day is written: `%d/%m/%Y`.
     pub date_format: String,
+    /// For a range with both ends: `{start} to {end}`.
     pub closed: String,
     /// For a range whose two ends are written the same.
     pub single: String,
+    /// For one without an end.
     pub since: String,
+    /// For one without a beginning.
     pub until: String,
+    /// For "before March", whose `{end}` is always 1 March.
     pub before: String,
+    /// For "after March".
     pub after: String,
+    /// For "as of 31 March".
     pub as_of: String,
+    /// For one with neither a beginning nor an end.
     pub unbounded: String,
     /// Whether `{end}` is the last day in the range, for people, or the first after it, for machines.
     pub inclusive_end: bool,
@@ -111,8 +119,10 @@ impl Default for Style {
 /// What writes the dates of a [`Formatter`] and puts them into its texts. A language can have its own
 /// `strftime`, with the names of the months in the user's language.
 pub trait Words {
+    /// What goes wrong when one cannot be written.
     type Error;
 
+    /// `day` by a pattern of `strftime`.
     fn date(&self, pattern: &str, day: Date) -> std::result::Result<String, Self::Error>;
 
     /// `template` with the two dates in it.
@@ -141,6 +151,15 @@ impl Words for English {
 }
 
 /// Writes ranges in a [`Style`].
+///
+/// ```
+/// use date_wrangler::{calendars, Formatter, Style};
+///
+/// let style = Style { date_format: "%d/%m/%Y".into(), closed: "{start} - {end}".into(), ..Style::default() };
+/// let march = calendars::month_range(2026, 3)?;
+/// assert_eq!(Formatter::new(style)?.write(&march), "01/03/2026 - 31/03/2026");
+/// # Ok::<(), date_wrangler::Error>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct Formatter<W = English> {
     style: Style,
@@ -162,6 +181,7 @@ impl Formatter {
         Formatter::with(style, English)
     }
 
+    /// `r` in the style.
     pub fn write(&self, r: &DateRange) -> String {
         // The style was tried when this was made.
         self.try_write(r).unwrap_or_default()
@@ -178,6 +198,7 @@ impl<W: Words> Formatter<W> {
         Ok(Formatter { style, words, shows_days })
     }
 
+    /// `r` in the style, or what went wrong with its words.
     pub fn try_write(&self, r: &DateRange) -> std::result::Result<String, W::Error> {
         let s = &self.style;
         let honest = self.shows_days || whole_months(r);

@@ -48,6 +48,7 @@ impl DateRange {
 }
 
 impl DateMatch {
+    /// As JSON, with the names of every package of the library. `span` is in bytes.
     pub fn to_json(&self) -> Value {
         json!({
             "text": self.text,

@@ -10,6 +10,17 @@ pub const MIN_YEAR: i64 = 1;
 pub const MAX_YEAR: i64 = 9999;
 
 /// A day from 1 January of year 1 to 31 December 9999, in the calendar used today.
+///
+/// It is written and read as `2026-03-01`, which the crates for dates and times read too.
+///
+/// ```
+/// use date_wrangler::Date;
+///
+/// let day: Date = "2026-03-01".parse()?;
+/// assert_eq!((day.year(), day.month(), day.day()), (2026, 3, 1));
+/// assert_eq!(day.plus_days(-1).unwrap().to_string(), "2026-02-28");
+/// # Ok::<(), date_wrangler::Error>(())
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Date {
     year: i16,
@@ -37,7 +48,9 @@ fn days_before_year(year: i64) -> i64 {
 }
 
 impl Date {
+    /// 1 January of year 1.
     pub const MIN: Date = Date { year: 1, month: 1, day: 1 };
+    /// 31 December 9999.
     pub const MAX: Date = Date { year: 9999, month: 12, day: 31 };
 
     /// None if there is no such day.
@@ -49,14 +62,17 @@ impl Date {
         Some(Date { year: year as i16, month: month as u8, day: day as u8 })
     }
 
+    /// The year, from 1 to 9999.
     pub fn year(self) -> i64 {
         self.year.into()
     }
 
+    /// The month, from 1 to 12.
     pub fn month(self) -> i64 {
         self.month.into()
     }
 
+    /// The day of the month, from 1.
     pub fn day(self) -> i64 {
         self.day.into()
     }
@@ -99,11 +115,6 @@ impl Date {
     /// Monday is 0 and Sunday 6.
     pub fn weekday(self) -> i64 {
         (self.ordinal() + 6) % 7
-    }
-
-    /// This day in another year, unless that is a 29 February which the year has not.
-    pub(crate) fn in_month(self, year: i64, month: i64) -> Option<Date> {
-        Date::new(year, month, self.day())
     }
 }
 

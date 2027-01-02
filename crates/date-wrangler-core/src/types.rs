@@ -17,12 +17,15 @@ macro_rules! named {
         pub enum $name { $($(#[$one])* $value),+ }
 
         impl $name {
+            /// Every one of them, in order.
             pub const ALL: &'static [$name] = &[$($name::$value),+];
 
+            /// Its name in JSON, and in the other languages.
             pub fn name(self) -> &'static str {
                 match self { $($name::$value => $text),+ }
             }
 
+            /// The one with this [`name`](Self::name).
             pub fn from_name(name: &str) -> Option<$name> {
                 $name::ALL.iter().copied().find(|v| v.name() == name)
             }
@@ -33,18 +36,26 @@ macro_rules! named {
 named! {
     /// How fine the period was named, from the finest to the coarsest.
     Grain {
+        /// A day, or some days that are no whole units: "last 10 days", "3-9 March".
         Day = "day",
+        /// Seven days, starting on the day that the settings say.
         Week = "week",
+        /// A month of the calendar.
         Month = "month",
+        /// Three months, of a calendar or a fiscal year.
         Quarter = "quarter",
+        /// Six months, of a calendar or a fiscal year.
         Half = "half",
+        /// A calendar or a fiscal year.
         Year = "year",
     }
 }
 named! {
     /// Which calendar a period was measured against.
     Basis {
+        /// The fiscal year of the settings.
         Fiscal = "fiscal",
+        /// January to December.
         Calendar = "calendar",
     }
 }
@@ -52,7 +63,9 @@ named! {
     /// Where the edges of a *relative* period are. Anchored ones are whole units: asked on 4
     /// September, "last month" is 1-31 August. Rolling ones are counted back from today.
     Anchor {
+        /// On whole units.
         Anchored = "anchored",
+        /// Counted back or on from today.
         Rolling = "rolling",
     }
 }
@@ -60,10 +73,15 @@ named! {
     /// Which side of the named period is meant. `Until` has the period in it, and `Before` does
     /// not: "until March" ends with March, and "before March" with February.
     Mod {
+        /// From its first day on: "since March".
         Since = "since",
+        /// Up to its last day: "until March".
         Until = "until",
+        /// Up to the day before it: "before March".
         Before = "before",
+        /// From the day after it: "after March".
         After = "after",
+        /// The state on one day: "as of 31 March".
         AsOf = "as_of",
     }
 }
@@ -72,8 +90,11 @@ named! {
     /// How a match is joined to the one before it in its group. A `Range` is a span that could not
     /// be made, which the diagnostics explain.
     JoinedBy {
+        /// "Q1 and Q3", "May, June".
         List = "list",
+        /// "2019 versus 2020".
         Compare = "compare",
+        /// "Q1 to last week", where the two make no span.
         Range = "range",
     }
 }
@@ -81,10 +102,15 @@ named! {
 /// A range of days, and where in the text it came from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DateMatch {
+    /// The days it means.
     pub range: DateRange,
+    /// The words, as they were given.
     pub text: String,
     /// Where `text` begins and ends in what was given, in bytes.
     pub span: (usize, usize),
+    /// From 0 to 1: how sure the reading is. A period without its year has
+    /// [`YEAR_GUESSED`](crate::YEAR_GUESSED), and what was read only in part is below
+    /// [`MIN_CONFIDENCE`](crate::MIN_CONFIDENCE).
     pub confidence: f64,
     /// Dates named together share a group: "Q1 and Q3", "2019 versus 2020". Groups are numbered from
     /// 0 in the order they appear, and a date on its own has one to itself.
@@ -160,10 +186,15 @@ fn last_back(first: Date, last: Date, grain: Grain, periods: i64) -> Result<Date
 /// The days from `start` up to and without `end`, either of which may be open.
 #[derive(Clone, Copy, Debug)]
 pub struct DateRange {
+    /// The first day, or None if it has no beginning.
     pub start: Option<Date>,
+    /// The first day *after* it, or None if it has no end.
     pub end: Option<Date>,
+    /// How fine the period was named.
     pub grain: Grain,
+    /// Which calendar it was measured against.
     pub basis: Basis,
+    /// Which side of a named period it is, if it is one: "since March".
     pub modifier: Option<Mod>,
     /// Says something for a relative period only: "March 2024" names its own edges.
     pub anchor: Anchor,
@@ -253,6 +284,7 @@ impl DateRange {
         Ok(days.take_while(move |day| *day < end))
     }
 
+    /// Whether `day` is in it. For a whole range there is [`DateRange::covers`].
     pub fn contains(&self, day: Date) -> bool {
         self.start.is_none_or(|s| day >= s) && self.end.is_none_or(|e| day < e)
     }

@@ -101,23 +101,31 @@ named! {
     /// How a date is written: `'2026-07-01'`, `DATE '2026-07-01'` or `CAST('2026-07-01' AS DATE)`.
     /// Oracle reads the first by a setting of the session, which may be another date.
     Literal {
+        /// `'2026-07-01'`
         Plain = "plain",
+        /// `DATE '2026-07-01'`
         Date = "date",
+        /// `CAST('2026-07-01' AS DATE)`
         Cast = "cast",
     }
 }
 named! {
     /// The case in which a database keeps a name that is not quoted.
     Folds {
+        /// As Oracle and Snowflake do.
         Upper = "upper",
+        /// As Postgres does.
         Lower = "lower",
+        /// As it was written.
         None = "none",
     }
 }
 named! {
     /// Which names are quoted. Quoting all is not safe: see [`SqlDialect::identifier`].
     Quoting {
+        /// Every name.
         Always = "always",
+        /// A reserved word, and one with a blank or another sign in it.
         Needed = "needed",
     }
 }
@@ -169,18 +177,22 @@ impl SqlDialect {
         SqlDialect::preset("", "", Literal::Plain, Folds::None)
     }
 
+    /// Standard SQL.
     pub fn ansi() -> SqlDialect {
         SqlDialect::preset("\"", "\"", Literal::Date, Folds::None)
     }
 
+    /// PostgreSQL.
     pub fn postgres() -> SqlDialect {
         SqlDialect::preset("\"", "\"", Literal::Date, Folds::Lower)
     }
 
+    /// Oracle, which reads a date as bare text by a setting of the session.
     pub fn oracle() -> SqlDialect {
         SqlDialect::preset("\"", "\"", Literal::Date, Folds::Upper)
     }
 
+    /// Snowflake.
     pub fn snowflake() -> SqlDialect {
         SqlDialect::oracle()
     }
@@ -201,10 +213,12 @@ impl SqlDialect {
         SqlDialect::tsql()
     }
 
+    /// MySQL.
     pub fn mysql() -> SqlDialect {
         SqlDialect::preset("`", "`", Literal::Plain, Folds::None)
     }
 
+    /// BigQuery.
     pub fn bigquery() -> SqlDialect {
         SqlDialect::preset("`", "`", Literal::Date, Folds::None)
     }
@@ -219,6 +233,7 @@ impl SqlDialect {
         SqlDialect::preset("\"", "\"", Literal::Cast, Folds::Upper)
     }
 
+    /// SQLite.
     pub fn sqlite() -> SqlDialect {
         SqlDialect::preset("\"", "\"", Literal::Plain, Folds::None)
     }
@@ -253,6 +268,7 @@ impl SqlDialect {
         format!("{open}{}{close}", kept.replace(close, &close.repeat(2)))
     }
 
+    /// `day` as the database takes it.
     pub fn date_literal(&self, day: Date) -> String {
         match self.literal {
             Literal::Plain => format!("'{day}'"),
@@ -268,6 +284,9 @@ impl DateRange {
     ///
     /// `inclusive` writes `<=` the last day in place of `<` the next, and is **right only for a
     /// column of dates**: one with times would lose all of the last day but its first instant.
+    ///
+    /// The dates are digits and hyphens whatever was typed. `column` is yours: take it from your own
+    /// program and never from a user.
     pub fn sql(&self, column: &str, inclusive: bool, dialect: &SqlDialect) -> String {
         let column = dialect.identifier(column);
         let part = |sign: &str, day: Date| format!("{column} {sign} {}", dialect.date_literal(day));

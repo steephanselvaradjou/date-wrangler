@@ -16,12 +16,14 @@ pub enum ErrorKind {
     Argument,
 }
 
+/// Why something was not answered. Words that are no date are no error: they give no match.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
     kind: ErrorKind,
     message: String,
 }
 
+/// A result with the [`Error`] of this crate.
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
@@ -42,10 +44,12 @@ impl Error {
         Error { kind: ErrorKind::Argument, message: message.into() }
     }
 
+    /// What kind of fault it is.
     pub fn kind(&self) -> ErrorKind {
         self.kind
     }
 
+    /// What is wrong, for people. It may change.
     pub fn message(&self) -> &str {
         &self.message
     }
@@ -58,3 +62,24 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// There is no time zone of that name.
+#[cfg(any(feature = "clock", feature = "tool"))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NoZone {
+    /// The one that differs by its capitals alone.
+    pub near: Option<String>,
+}
+
+#[cfg(any(feature = "clock", feature = "tool"))]
+impl fmt::Display for NoZone {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match &self.near {
+            Some(near) => write!(f, "there is no such time zone; the one meant may be {near:?}"),
+            None => f.write_str("there is no such time zone"),
+        }
+    }
+}
+
+#[cfg(any(feature = "clock", feature = "tool"))]
+impl std::error::Error for NoZone {}

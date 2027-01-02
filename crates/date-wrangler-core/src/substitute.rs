@@ -53,7 +53,9 @@ pub fn substitute<E>(
 /// Dates to be written in place of a part of a text, which is empty where they are only added.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edit {
+    /// The part that they stand in place of, in bytes.
     pub span: (usize, usize),
+    /// The dates, written.
     pub dates: String,
 }
 

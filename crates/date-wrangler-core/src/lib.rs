@@ -1,6 +1,6 @@
-//! Dates, ranges and periods out of natural language.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
-#![allow(dead_code)]
+#![warn(missing_docs)]
 
 #[macro_use]
 mod text;
@@ -12,7 +12,7 @@ pub mod calendars;
 #[cfg(feature = "tool")]
 #[doc(hidden)]
 pub mod cli;
-#[cfg(feature = "cli")]
+#[cfg(feature = "clock")]
 mod clock;
 mod config;
 mod connectors;
@@ -52,12 +52,16 @@ mod tree;
 mod vocab;
 mod wrangler;
 
+#[cfg(feature = "clock")]
+pub use clock::today;
 pub use config::{
     Config, DateOrder, FiscalCalendar, MonthNumber, Strictness, WeekNumbering, YearLabel,
 };
 pub use connectors::Diagnostic;
 pub use date::Date;
 pub use describe::describe;
+#[cfg(any(feature = "clock", feature = "tool"))]
+pub use error::NoZone;
 pub use error::{Error, ErrorKind, Result};
 pub use format::{as_phrase, format_iso, format_range, English, Formatter, Style, Words};
 pub use pipeline::YEAR_GUESSED;
@@ -274,7 +278,6 @@ mod same_patterns {
         check("rules::parts::WEEKDAY_RE", rules::parts::WEEKDAY_RE.written(), 35);
         check("rules::parts::PAST_RE", rules::parts::PAST_RE.written(), 36);
         check("rules::parts::FUTURE_RE", rules::parts::FUTURE_RE.written(), 37);
-        check("rules::parts::YEAR_TAIL_RE", rules::parts::YEAR_TAIL_RE.written(), 38);
         check("rules::parts::REL_YEAR_TAIL_RE", rules::parts::REL_YEAR_TAIL_RE.written(), 39);
         check("rules::parts::OF_RE", rules::parts::OF_RE.written(), 40);
         check("rules::parts::YEAR_DIGITS", rules::parts::YEAR_DIGITS.written(), 41);
@@ -601,7 +604,6 @@ mod same_patterns {
         check("beside::ITEM", beside::ITEM.written(), 226);
         check("beside::WEEK_THEN_A_WORD", beside::WEEK_THEN_A_WORD.written(), 227);
         check("beside::A_WEEK_NEXT", beside::A_WEEK_NEXT.written(), 228);
-        check("beside::HASHES", beside::HASHES.written(), 229);
         check("beside::SAYS_WEEK", beside::SAYS_WEEK.written(), 230);
         check("beside::WORD", beside::WORD.written(), 231);
         check("beside::A_FIRST_NAME", beside::A_FIRST_NAME.written(), 232);
@@ -873,7 +875,6 @@ mod same_patterns {
         check("rules::parts::WEEKDAY_RE", &rules::parts::WEEKDAY_RE);
         check("rules::parts::PAST_RE", &rules::parts::PAST_RE);
         check("rules::parts::FUTURE_RE", &rules::parts::FUTURE_RE);
-        check("rules::parts::YEAR_TAIL_RE", &rules::parts::YEAR_TAIL_RE);
         check("rules::parts::REL_YEAR_TAIL_RE", &rules::parts::REL_YEAR_TAIL_RE);
         check("rules::parts::OF_RE", &rules::parts::OF_RE);
         check("rules::parts::YEAR_DIGITS", &rules::parts::YEAR_DIGITS);
@@ -915,7 +916,6 @@ mod same_patterns {
         check("beside::ITEM", &beside::ITEM);
         check("beside::WEEK_THEN_A_WORD", &beside::WEEK_THEN_A_WORD);
         check("beside::A_WEEK_NEXT", &beside::A_WEEK_NEXT);
-        check("beside::HASHES", &beside::HASHES);
         check("beside::SAYS_WEEK", &beside::SAYS_WEEK);
         check("beside::WORD", &beside::WORD);
         check("beside::A_FIRST_NAME", &beside::A_FIRST_NAME);

@@ -8,13 +8,20 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/date-wrangler"
+# The tests read the answers that all languages share, which are not in the package.
 exclude = ["/tests", "/examples"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 # Ranges and matches as JSON, the tool for AI agents, and what the command line does.
 tool = ["dep:serde_json"]
+# `today`, here and in other time zones.
+clock = ["dep:jiff"]
 # The command and the MCP server: `cargo install date-wrangler --features cli`.
-cli = ["tool", "dep:jiff"]
+cli = ["tool", "clock"]
 
 [dependencies]
 fancy-regex = { version = "0.22", default-features = false, features = ["std", "perf"] }

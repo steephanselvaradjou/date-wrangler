@@ -277,6 +277,7 @@ fn joined_by(link: Link) -> JoinedBy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pattern::certain;
 
     /// What is read in `text` on 9 October 2026, a Friday, one line for each.
     fn read(text: &str) -> Vec<String> {
@@ -402,5 +403,68 @@ mod tests {
     fn text_without_a_date_gives_nothing() {
         assert!(read("").is_empty());
         assert!(read("nothing to see here").is_empty());
+    }
+
+    /// An engine that gives up finds nothing where there may be something, and nobody would know.
+    /// Each phrase has each of its gaps made long, as in a text from a PDF, and other things beside it.
+    #[test]
+    fn no_text_is_too_hard_for_the_patterns() {
+        const LONG: usize = 2000;
+        let snapshot = include_str!("../../../python/tests/snapshots/answers.txt");
+        let phrases: BTreeSet<&str> =
+            snapshot.lines().filter_map(|line| line.split(" | ").nth(1)).collect();
+        assert!(phrases.len() > 3800, "{}", phrases.len());
+        let phrases: Vec<&str> = phrases.into_iter().collect();
+        let others = ["\n", "-", ", ", "1", "a", "(", "the ", "1, ", "and "];
+        let texts = |at: usize| {
+            let phrase = phrases[at];
+            let blank = if at % 4 == 0 { "\t" } else { " " }.repeat(LONG);
+            let gaps = phrase.match_indices(' ');
+            let other = others[at % others.len()];
+            let other = other.repeat(LONG / other.len());
+            gaps.map(|(gap, _)| format!("{}{blank}{}", &phrase[..gap], &phrase[gap..]))
+                .chain([format!("{phrase}{other}"), format!("{other}{phrase}")])
+                .collect::<Vec<String>>()
+        };
+        let today = Date::new(2026, 10, 8).unwrap();
+        let hard = |part: usize| {
+            let cfg = Config::default();
+            let mine = (part..phrases.len()).step_by(4);
+            let bad = |text: &String| certain(|| diagnose(text, today, &cfg)).is_none();
+            mine.filter(|at| texts(*at).iter().any(bad)).map(|at| phrases[at]).collect()
+        };
+        let hard: Vec<&str> = std::thread::scope(|scope| {
+            let parts: Vec<_> = (0..4)
+                .map(|part| {
+                    scope.spawn({
+                        let hard = &hard;
+                        move || -> Vec<&str> { hard(part) }
+                    })
+                })
+                .collect();
+            parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+        });
+        assert!(hard.is_empty(), "{} {:?}", hard.len(), &hard[..hard.len().min(40)]);
+    }
+
+    /// One date at the end of half a megabyte, and a hundred kilobytes of nothing but dates.
+    #[test]
+    fn no_document_is_too_long_for_the_patterns() {
+        let prose = "The committee met and the results were as good as they had hoped for. ";
+        let last = format!("{}in March 2024", prose.repeat(7000));
+        let snapshot = include_str!("../../../python/tests/snapshots/answers.txt");
+        let phrases = snapshot.lines().filter_map(|line| line.split(" | ").nth(1));
+        let dates = phrases.collect::<Vec<&str>>().join(" and then we saw, in ");
+        let found = certain(|| read(&last)).expect("a long document is read to its end");
+        assert_eq!(found, ["March 2024: 2024-03-01 .. 2024-03-31 (31 days)"]);
+        assert!(certain(|| read(&dates)).is_some_and(|found| found.len() > 4000));
+    }
+
+    #[test]
+    fn a_long_gap_changes_no_year() {
+        for gap in [1, 100, 500, 3000] {
+            let found = read(&format!("second{}quarter of 2025", " ".repeat(gap)));
+            assert!(found[0].ends_with(": 2025-04-01 .. 2025-06-30 (91 days)"), "{gap}: {found:?}");
+        }
     }
 }

@@ -1,3 +1,5 @@
+//! The command line.
+
 use std::io::Write;
 use std::process::ExitCode;
 

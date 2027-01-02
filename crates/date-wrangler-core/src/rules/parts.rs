@@ -194,9 +194,9 @@ pattern! {
 pattern! { PAST_RE = r"\s*{PAST}\b" }
 pattern! { FUTURE_RE = r"\s*{FUTURE}\b" }
 pattern! {
-    /// Each run of blanks belongs to the word before it: "'?\s*" after "\s*" tries every split of
-    /// the run between the two, and so costs its length squared.
-    YEAR_TAIL_RE (i) = r"\s*(?:of\s+)?(?:'\s*)?({YEAR})\s*$"
+    /// The year at the end. What stands before it is not looked at: a pattern that may begin with
+    /// blanks tries each of a long run of them, and so costs its length squared.
+    YEAR_TAIL_RE (i) = r"({YEAR})\s*$"
 }
 pattern! {
     /// The same, read back: the direction word, and the basis the year states.

@@ -36,12 +36,7 @@ const TIMEZONE: &str = "timezone";
 /// no clock of its own: a browser, Python and Rust each have theirs.
 pub type Clock<'a> = &'a dyn Fn(Option<&str>) -> std::result::Result<Date, NoZone>;
 
-/// There is no time zone of that name.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NoZone {
-    /// The one that differs by its capitals alone.
-    pub near: Option<String>,
-}
+pub use crate::error::NoZone;
 
 /// What the places in a text are counted in, so that they fit the strings of a language.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,6 +53,7 @@ pub enum Unit {
 /// What the program that has the tool decides, and not the model.
 #[derive(Clone, Copy)]
 pub struct Host<'a> {
+    /// What day it is.
     pub clock: Clock<'a>,
     /// The organisation's settings, each of which an argument can override for one call. All of
     /// them count as chosen, so none is reported as assumed.
@@ -72,10 +68,12 @@ pub struct Host<'a> {
     /// Whether each match has the periods it is usually set beside: the one before it and the same
     /// one a year earlier.
     pub comparisons: bool,
+    /// What the places in the answer are counted in.
     pub unit: Unit,
 }
 
 impl<'a> Host<'a> {
+    /// Without settings of its own, so that each one left out counts as assumed.
     pub fn new(clock: Clock<'a>) -> Host<'a> {
         Host {
             clock,

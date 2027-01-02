@@ -5,9 +5,21 @@ use jiff::tz::{self, TimeZone};
 use jiff::ZonedDateTime;
 
 use crate::date::Date;
-use crate::tool::NoZone;
+use crate::error::NoZone;
 
 /// The day it is now in `zone`, by its IANA name, or where this runs if none is given.
+///
+/// On a server the day of the person who asks is seldom that of the machine.
+///
+/// ```
+/// use date_wrangler::{parse_one, today, Config};
+///
+/// let here = today(None)?;
+/// let there = today(Some("Asia/Kolkata"))?;
+/// assert!(there.days_since(here).abs() <= 1);
+/// assert!(parse_one("yesterday", there, &Config::default()).is_some());
+/// # Ok::<(), date_wrangler::NoZone>(())
+/// ```
 pub fn today(zone: Option<&str>) -> Result<Date, NoZone> {
     let now = ZonedDateTime::now();
     let Some(name) = zone else { return day(now.date()) };

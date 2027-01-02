@@ -48,10 +48,12 @@ fn start_of_year(label: i64, cal: &FiscalCalendar, basis: Basis) -> Result<Date>
     Ok(first_of(check_year(label, format_args!("year {label}"))?, 1))
 }
 
+/// The year named `label`.
 pub fn year_range(label: i64, cal: &FiscalCalendar, basis: Basis) -> Result<DateRange> {
     months_from(start_of_year(label, cal, basis)?, 12, Grain::Year, basis)
 }
 
+/// Half 1 or 2 of the year named `label`.
 pub fn half_range(label: i64, half: i64, cal: &FiscalCalendar, basis: Basis) -> Result<DateRange> {
     if !(1..=2).contains(&half) {
         return Err(Error::value(format!("half must be 1 or 2, got {half}")));
@@ -156,6 +158,7 @@ pub fn numbered_week_range(year: i64, week: i64, week_starts_on: i64) -> Result<
     days_from(start, 7, Grain::Week).map_err(|_| off())
 }
 
+/// One day.
 pub fn day_range(day: Date) -> Result<DateRange> {
     days_from(day, 1, Grain::Day)
 }
