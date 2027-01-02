@@ -18,3 +18,9 @@ htmlcov/
 # The compiled part of the Python package, where a build puts it
 /python/date_wrangler/_core.*
 !/python/date_wrangler/_core.pyi
+
+# The JavaScript package: its build, and what that uses
+/javascript/node_modules/
+/javascript/dist/
+/javascript/src/wasm/
+/javascript/*.tgz

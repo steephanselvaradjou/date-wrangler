@@ -75,6 +75,16 @@ impl<'a> Server<'a> {
         Server { host, opened: None }
     }
 
+    /// The version that `initialize` agreed on.
+    pub fn opened(&self) -> Option<&'static str> {
+        self.opened
+    }
+
+    /// Carry on with a client that has opened with this version. An unknown one is none.
+    pub fn resume(self, version: &str) -> Server<'a> {
+        Server { opened: HANDSHAKE.into_iter().find(|known| *known == version), ..self }
+    }
+
     /// The answer to one message, without the end of the line; none is due to a notification.
     pub fn answer(&mut self, message: &str) -> Option<String> {
         if message.trim().is_empty() {

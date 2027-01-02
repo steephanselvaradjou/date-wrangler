@@ -9,7 +9,7 @@ description = "Wrangles messy human dates into clean ranges: parses 'last quarte
 readme = "../README.md"
 requires-python = ">=3.10"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD-PARTY-LICENSES.txt"]
 # Name only, no email: author metadata is baked into every published wheel and PyPI does
 # not allow re-uploading a version to correct it. Add `email = "..."` here if you want a
 # contact address published; otherwise issues go through the repository.

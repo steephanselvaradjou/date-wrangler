@@ -1,0 +1,22 @@
+[package]
+name = "date-wrangler-wasm"
+description = "The WebAssembly part of the npm package date-wrangler."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# It goes to npm, inside the JavaScript package.
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+# There is nothing to test without JavaScript: javascript/tests does that.
+test = false
+doctest = false
+
+[dependencies]
+date-wrangler = { path = "../date-wrangler-core", features = ["tool"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# The program of the same name has to have exactly this version: see javascript/README.md.
+wasm-bindgen = "=0.2.131"
