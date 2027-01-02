@@ -263,6 +263,37 @@ def test_a_closing_quote_inside_an_identifier_is_doubled():
     assert Q2.sql("a]b", dialect=SqlDialect.tsql()).startswith("[a]]b] >=")
 
 
+@pytest.mark.parametrize("name", ["a\\b`c", "a`b", "a b\\", "\\\\`", "a b"])
+def test_a_quoted_bigquery_name_ends_at_its_last_backtick(name):
+    """REGRESSION: BigQuery writes a backtick inside a name after a backslash. It was doubled
+    there, as in MySQL, and a backslash was left as it is."""
+    quoted = SqlDialect.bigquery().identifier(name)
+    assert quoted[0] == quoted[-1] == "`"
+    inside, read = iter(quoted[1:-1]), ""
+    for char in inside:
+        assert char != "`"
+        read += next(inside) if char == "\\" else char
+    assert read == name
+
+
+def test_a_dialect_says_how_a_quote_is_written_inside_a_name():
+    assert SqlDialect("`", "`").identifier("a`b") == "`a``b`"
+    assert SqlDialect("`", "`", escapes="backslash").identifier("a`b") == "`a\\`b`"
+    assert SqlDialect.databricks().identifier("a\\`b") == "`a\\``b`"
+    with pytest.raises(ValueError, match="doubled/backslash"):
+        SqlDialect(escapes="twice")
+
+
+def test_a_dialect_pickled_before_it_had_escapes_can_be_read():
+    import pickle
+
+    new = SqlDialect.oracle()
+    old = object.__new__(SqlDialect)
+    old.__setstate__([new.quote_open, new.quote_close, new.literal, new.folds, new.quoting])
+    assert old == new
+    assert pickle.loads(pickle.dumps(SqlDialect.bigquery())) == SqlDialect.bigquery()
+
+
 def test_dialect_composes_with_inclusive():
     assert Q2.sql("d", inclusive=True, dialect=SqlDialect.tsql()) == (
         "d >= CAST('2025-04-01' AS DATE) AND d <= CAST('2025-06-30' AS DATE)"
