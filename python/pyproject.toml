@@ -1,0 +1,83 @@
+[build-system]
+requires = ["maturin>=1.14,<2"]
+build-backend = "maturin"
+
+[project]
+name = "date-wrangler"
+dynamic = ["version"]
+description = "Wrangles messy human dates into clean ranges: parses 'last quarter', 'since March', '15 Jan 2024'."
+readme = "../README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "THIRD-PARTY-LICENSES.txt"]
+# Name only, no email: author metadata is baked into every published wheel and PyPI does
+# not allow re-uploading a version to correct it. Add `email = "..."` here if you want a
+# contact address published; otherwise issues go through the repository.
+authors = [{ name = "Steephan Selvaradjou" }]
+keywords = [
+    "date", "dates", "date-parser", "date-range", "datetime", "parsing",
+    "natural-language", "nlp", "period", "quarter", "fiscal", "fiscal-year",
+    "ytd", "analytics", "finance", "llm", "agents", "tool-use", "mcp",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Rust",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Text Processing :: Linguistic",
+    "Typing :: Typed",
+]
+
+# Windows ships no time zone database, so zoneinfo has nothing to read there and
+# `parse(..., tz=ZoneInfo("Asia/Kolkata"))` would raise. Nothing else is needed anywhere.
+dependencies = ['tzdata; platform_system == "Windows"']
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "hypothesis>=6", "ruff>=0.6", "mypy>=1.11"]
+# Only for mcp_server.build_server(), which makes a server of the official SDK. The command
+# date-wrangler-mcp needs nothing. Held to one major version: 2.0 replaced the server API.
+mcp = ["mcp>=2.3,<3"]
+
+[project.scripts]
+date-wrangler = "date_wrangler.__main__:main"
+date-wrangler-mcp = "date_wrangler.mcp_server:main"
+
+[project.urls]
+Homepage = "https://github.com/steephanselvaradjou/date-wrangler"
+Changelog = "https://github.com/steephanselvaradjou/date-wrangler/blob/main/CHANGELOG.md"
+Issues = "https://github.com/steephanselvaradjou/date-wrangler/issues"
+Source = "https://github.com/steephanselvaradjou/date-wrangler"
+
+# The version is that of the workspace in ../Cargo.toml. The tests need files from the whole
+# repository, so they are not in the source package.
+[tool.maturin]
+manifest-path = "../crates/date-wrangler-python/Cargo.toml"
+module-name = "date_wrangler._core"
+exclude = ["**/__pycache__/**"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+# One statement per module, its re-exports ("name as name") included.
+combine-as-imports = true
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["date_wrangler"]

@@ -34,6 +34,11 @@ The full notes for each release, with examples, are on the
 
 ### Fixed
 
+- `sales (before March)` ends before March. **Changes answers:** a word such as `since`, `until`,
+  `before`, `after` or `by` straight after a bracket, a quote or another sign was dropped, so this
+  was March itself, and `"since 1 April"` in quotes that one day. `on/after 1 April` and `on/before
+  31 March` now count the day, as `on or after` does. `stand-by` and `before/after` still bound
+  nothing.
 - `The year ran January to December 2025.` is the whole year. **Changes answers:** a month with
   no year of its own was dropped unless a word such as "sales" or "in" was near, so this was
   December 2025, and `January and March 2027 were good` March alone, at full confidence. A month

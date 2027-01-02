@@ -1,0 +1,22 @@
+# One core with every rule, and a thin wrapper for each language. All have the same version.
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+[workspace.package]
+version = "3.0.0-beta.1"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/steephanselvaradjou/date-wrangler"
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+# For the JavaScript package: a fifth smaller to download than 2, and as fast but for a tenth.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+panic = "abort"
+strip = "debuginfo"
